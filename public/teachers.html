@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Преподаватели · Тренажёр ЕГЭ по обществознанию</title>
+<meta name="description" content="Преподаватели, которые проверяют часть 2 по критериям ФИПИ: стаж, цена за проверку билета и оценки учеников.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/cabinet.css?v={{BUILD}}">
+<style>
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;margin-top:18px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;
+    display:flex;flex-direction:column;gap:11px}
+  .card .top{display:flex;align-items:center;gap:12px}
+  .card .nm{font-size:17px;font-weight:800;letter-spacing:-.01em;line-height:1.2}
+  .card .yr{color:var(--ink-soft);font-size:13px;margin-top:2px}
+  .card .ab{font-size:14.5px;line-height:1.5;white-space:pre-wrap}
+  .card .pr{font-size:15px}
+  .card .pr b{font-size:18px}
+  .stars{display:inline-flex;align-items:center;gap:7px;font-size:14px}
+  .stars .s{letter-spacing:1px;color:#E8A317;font-size:15px}
+  .stars .n{font-weight:800}
+  .card .foot{margin-top:auto;padding-top:4px}
+  .lead{max-width:620px}
+  .mine{background:#E6F4EC;border-color:#BFE3CE}
+</style>
+</head>
+<body>
+
+<div class="nav">
+  <a class="logo" href="/"><span class="cube">О</span> Преподаватели</a>
+  <div class="spacer"></div>
+  <a class="btn gh sm" href="/">На главную</a>
+</div>
+
+<div id="root"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* Витрина преподавателей.
+
+   Сюда приходит тот, кто занимается сам и хочет живую проверку части 2,
+   но преподавателя у него нет. Поэтому в карточке только то, что нужно
+   для выбора: стаж, пара слов о себе, цена за проверку билета, оценка и
+   сколько работ человек уже проверил.
+
+   Число проверенных работ стоит рядом с оценкой намеренно: пять звёзд
+   при двух оценках и 4,7 при двухстах — разные вещи, и это видно сразу.
+   Пока оценок меньше пяти, звёзд не показываем вовсе. */
+
+var TOKEN_KEY = "ege_token_v1";
+var DATA = null;
+
+function $(s){ return document.querySelector(s); }
+function esc(v){
+  return String(v == null ? "" : v).replace(/[&<>"']/g, function(c){
+    return { "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c];
+  });
+}
+function token(){ try { return localStorage.getItem(TOKEN_KEY) || ""; } catch(e){ return ""; } }
+function plural(n,a,b,c){ var n10=n%10,n100=n%100;
+  if(n10===1&&n100!==11) return a; if(n10>=2&&n10<=4&&(n100<12||n100>14)) return b; return c; }
+function ini(name){
+  var p = String(name||"").trim().split(/\s+/);
+  return ((p[0]||"?")[0] + (p[1]? p[1][0] : "")).toUpperCase();
+}
+function toast(t){
+  var el = $("#toast");
+  el.textContent = t; el.classList.add("on");
+  setTimeout(function(){ el.classList.remove("on"); }, 3000);
+}
+
+function starsHtml(avg){
+  /* Округляем вниз: 4,6 — это не пять звёзд. Точное число стоит рядом,
+     так что щедрость здесь только вводила бы в заблуждение. */
+  var full = Math.floor(Number(avg));
+  var line = "";
+  for (var i = 1; i <= 5; i++) line += (i <= full ? "★" : "☆");
+  return '<span class="s">' + line + '</span>';
+}
+
+async function load(){
+  $("#root").innerHTML = '<div class="wrap"><p class="sub">Загружаем…</p></div>';
+  try {
+    var r = await fetch("/api/teachers/showcase");
+    DATA = await r.json();
+    if (!r.ok) throw new Error(DATA.error || "Не удалось загрузить список");
+  } catch (e) {
+    $("#root").innerHTML = '<div class="wrap"><div class="empty">' + esc(e.message) + '</div></div>';
+    return;
+  }
+  /* Кто мой преподаватель — спрашиваем, только если человек вошёл.
+     Гостю это поле не нужно, а лишний запрос вернул бы ошибку. */
+  if (token()) {
+    try {
+      var i = await fetch("/api/tutor-check/info", { headers: { Authorization: "Bearer " + token() } });
+      if (i.ok) DATA.mine = (await i.json()).teacher || null;
+    } catch (e) { /* не критично: витрина работает и без этого */ }
+  }
+  render();
+}
+
+function render(){
+  var list = DATA.teachers || [];
+  var h = '<div class="wrap" style="max-width:1040px">' +
+    '<h1 class="page">Проверка части 2 у преподавателя</h1>' +
+    '<p class="sub lead">Занимаетесь сами, но хотите, чтобы развёрнутые ответы ' +
+      'посмотрел человек? Выберите преподавателя — он проверит билет целиком, ' +
+      'все девять заданий 17–25, поставит баллы по критериям и напишет разбор. ' +
+      'Платите за каждый проверенный билет, подписки нет.</p>';
+
+  if (DATA.mine) {
+    h += '<div class="note" style="max-width:620px"><b>у вас уже есть преподаватель</b>' +
+         'Вы занимаетесь с ' + esc(DATA.mine.name) + '. Отправить работу можно ' +
+         'в тренажёре, в части 2. Сменить преподавателя можно, отключившись у текущего.</div>';
+  }
+
+  if (!list.length) {
+    h += '<div class="empty">Сейчас никто не принимает новых учеников.<br>' +
+         'Загляните позже — или попросите своего репетитора завести кабинет, это бесплатно.</div>' +
+         '</div>';
+    $("#root").innerHTML = h;
+    return;
+  }
+
+  h += '<div class="cards">' + list.map(function(t){
+    var rated = t.rating != null;
+    return '<div class="card' + (DATA.mine && DATA.mine.name === t.name ? ' mine' : '') + '">' +
+      '<div class="top"><span class="ava2">' + esc(ini(t.name)) + '</span>' +
+        '<div><div class="nm">' + esc(t.name) + '</div>' +
+        (t.years != null
+          ? '<div class="yr">стаж ' + t.years + ' ' + plural(t.years,"год","года","лет") + '</div>'
+          : '') +
+        '</div></div>' +
+
+      '<div class="stars">' +
+        (rated
+          ? starsHtml(t.rating) + '<span class="n">' + String(t.rating).replace(".", ",") + '</span>' +
+            '<span class="hint">' + t.ratingCount + ' ' +
+            plural(t.ratingCount,"оценка","оценки","оценок") + '</span>'
+          : '<span class="hint">оценок пока мало</span>') +
+      '</div>' +
+
+      '<div class="hint">проверил ' + t.done + ' ' +
+        plural(t.done,"работу","работы","работ") + '</div>' +
+
+      (t.about ? '<div class="ab">' + esc(t.about) + '</div>' : '') +
+
+      '<div class="pr">Проверка билета — <b>' + t.price + ' ₽</b></div>' +
+
+      '<div class="foot">' + buttonFor(t) + '</div>' +
+      '<div class="err" id="e-' + esc(t.id) + '"></div>' +
+    '</div>';
+  }).join("") + '</div>';
+
+  h += '<p class="sub" style="margin-top:22px">Оценку ставит только тот, кому преподаватель ' +
+       'реально проверял работы, и не раньше пятой проверки. Звёзды показываем с пятой оценки: ' +
+       'круглая пятёрка от двух человек говорит о преподавателе меньше, чем число работ рядом.</p>' +
+       '</div>';
+
+  $("#root").innerHTML = h;
+  wire();
+}
+
+function buttonFor(t){
+  if (DATA.mine) return '<span class="hint">вы уже занимаетесь с преподавателем</span>';
+  if (!token()) {
+    return '<a class="btn gh wide" href="/">Сначала войдите в тренажёр</a>' +
+           '<div class="hint" style="margin-top:6px">Нужен код доступа — тот, что пришёл после оплаты.</div>';
+  }
+  return '<button class="btn wide" type="button" data-pick="' + esc(t.id) + '">Заниматься с ним</button>';
+}
+
+function wire(){
+  document.querySelectorAll("[data-pick]").forEach(function(b){
+    b.onclick = async function(){
+      var id = b.dataset.pick;
+      var t = (DATA.teachers || []).filter(function(x){ return x.id === id; })[0] || {};
+      if (!confirm("Подключиться к преподавателю " + t.name + "?\n\n" +
+                   "Проверка одного билета — " + t.price + " ₽. " +
+                   "Деньги спишутся только когда вы купите проверки, сейчас ничего не списывается.")) return;
+      var err = $("#e-" + CSS.escape(id));
+      err.textContent = "";
+      b.disabled = true; b.textContent = "Подключаем…";
+      try {
+        var r = await fetch("/api/tutor-check/pick", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + token() },
+          body: JSON.stringify({ teacherId: id })
+        });
+        var d = await r.json().catch(function(){ return {}; });
+        if (!r.ok) throw new Error(d.error || "Не удалось подключиться");
+        toast("Готово. " + t.name + " — ваш преподаватель.");
+        await load();
+      } catch (e) {
+        b.disabled = false; b.textContent = "Заниматься с ним";
+        err.textContent = e.message;
+      }
+    };
+  });
+}
+
+load();
+</script>
+</body>
+</html>

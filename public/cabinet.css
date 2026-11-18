@@ -1,0 +1,415 @@
+/* ============================================================
+   Кабинет преподавателя и страница «Занимаюсь с репетитором».
+   Палитра и шрифт — те же, что на лендинге, но стили свои:
+   лендинг держит их у себя в <style>, вытаскивать оттуда полпортянки
+   ради двух страниц незачем.
+   ============================================================ */
+:root{
+  --paper:#FBF7F0;
+  --text:#16213F;
+  --ink:#1F55E0;
+  --ink-soft:#4B5575;
+  --red:#D9473B;
+  --green:#16804C;
+  --yellow:#F39A45;
+  --line:#EDE4D8;
+  --card:#FFFFFF;
+  --shadow:0 18px 34px -26px rgba(70,40,20,.45);
+  --ff:'Onest','Segoe UI',system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--paper);color:var(--text);font-family:var(--ff);
+  font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased}
+a{color:var(--ink)}
+
+/* полоса «это макет» — чтобы никто не принял его за рабочий сайт */
+
+.nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  padding:14px 22px;background:rgba(251,247,240,.92);
+  border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20;
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.nav .logo{display:flex;align-items:center;gap:9px;font-weight:800;
+  font-size:17px;color:var(--text);text-decoration:none}
+.nav .cube{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;
+  background:var(--ink);color:#fff;font-size:15px;font-weight:800}
+.nav .spacer{flex:1}
+.nav .who{display:flex;align-items:center;gap:9px;font-size:14.5px;color:var(--ink-soft)}
+.ava{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;
+  background:var(--ink);color:#fff;font-size:12.5px;font-weight:700;flex:none}
+.ava2{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;
+  background:#E8EEFC;color:var(--ink);font-size:13px;font-weight:700;flex:none}
+
+.wrap{max-width:1180px;margin:0 auto;padding:26px 22px 60px}
+/* Журналу нужна ширина: семь столбцов в 1180 не помещались и уезжали
+   в прокрутку даже на большом мониторе. */
+.wrap.wide{max-width:1400px}
+.cols{display:grid;grid-template-columns:280px 1fr;gap:22px;align-items:start}
+@media(max-width:900px){ .cols{grid-template-columns:1fr} }
+.cols > *{min-width:0}
+.panel{min-width:0}
+.stu .nm b, .stu .nm small{min-width:0}
+
+.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;
+  padding:16px;box-shadow:var(--shadow)}
+.panel h3{margin:0 0 12px;font-size:13px;text-transform:uppercase;
+  letter-spacing:.06em;color:var(--ink-soft)}
+h1.page{margin:0 0 18px;font-size:27px;letter-spacing:-.01em}
+h2{margin:0 0 6px;font-size:21px}
+.sub{margin:0 0 14px;color:var(--ink-soft);font-size:14.5px}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  padding:11px 18px;border:0;border-radius:11px;background:var(--ink);color:#fff;
+  font:inherit;font-weight:700;font-size:15px;cursor:pointer;text-decoration:none}
+.btn:hover{filter:brightness(1.08)}
+.btn:disabled{opacity:.5;cursor:not-allowed;filter:none}
+.btn.gh{background:#fff;color:var(--ink);border:1.5px solid var(--ink)}
+.btn.ok{background:var(--green)}
+.btn.sm{padding:7px 12px;font-size:13.5px;border-radius:9px}
+.btn.wide{width:100%}
+
+label{display:block;margin:12px 0 5px;font-size:13.5px;font-weight:700}
+.txt{width:100%;padding:11px 13px;font:inherit;font-size:15px;background:#fff;
+  border:1.5px solid var(--line);border-radius:11px;color:var(--text)}
+.txt:focus{outline:none;border-color:var(--ink)}
+.split2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:560px){ .split2{grid-template-columns:1fr} }
+.hint{margin:7px 0 0;font-size:13px;color:var(--ink-soft)}
+.err{color:var(--red);font-size:14px;min-height:20px}
+
+/* ученики в боковой колонке */
+.stu{display:flex;align-items:center;gap:11px;padding:9px;border-radius:12px;
+  cursor:pointer;border:1.5px solid transparent}
+.stu:hover{background:#FAF6EF}
+.stu.on{border-color:var(--ink);background:#F3F6FE}
+.stu .nm{display:flex;flex-direction:column;min-width:0;flex:1}
+.stu .nm b{font-size:14.5px;font-weight:700;overflow-wrap:anywhere}
+.stu .nm small{color:var(--ink-soft);font-size:12.5px}
+.pend{font-size:11px;font-weight:700;color:#8a6a1a;background:#FFF2D4;
+  padding:2px 6px;border-radius:999px;flex:none}
+
+.head-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.head-row h1{margin:0;font-size:25px}
+.count{font-size:13px;font-weight:700;color:var(--ink);background:#E8EEFC;
+  padding:5px 11px;border-radius:999px}
+
+/* Обёртка журнала. На средних экранах (две колонки, но места мало)
+   таблица прокручивается внутри себя, а не растягивает всю страницу. */
+.jscroll{overflow-x:auto;min-width:0;border-radius:16px}
+table.j{width:100%;min-width:760px;border-collapse:collapse;background:var(--card);
+  border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:var(--shadow)}
+table.j th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.05em;
+  color:var(--ink-soft);padding:12px 14px;background:#FAF6EF;border-bottom:1px solid var(--line);
+  font-weight:700;white-space:nowrap}
+table.j td{padding:13px 14px;border-bottom:1px solid var(--line);font-size:14.5px;vertical-align:top}
+table.j td:nth-child(1),table.j td:nth-child(5){white-space:nowrap}
+table.j td:nth-child(4){min-width:150px;white-space:normal}
+/* Колонка действий: компактные кнопки, чтобы семь столбцов влезали
+   в рабочую ширину и обёртка не уезжала в прокрутку. */
+table.j td:last-child .btn{padding:6px 9px;font-size:12.5px}
+table.j td:last-child{padding-left:8px;padding-right:10px}
+table.j th:nth-child(3),table.j td:nth-child(3){min-width:96px}
+table.j tr:last-child td{border-bottom:0}
+table.j tr.row:hover td{background:#FDFBF7}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:var(--ink-soft);
+  overflow-wrap:anywhere}
+
+/* Значение ячейки одним блоком: иначе в карточке на телефоне число
+   уезжает к подписи, а пояснение под ним — к другому краю. */
+.v{display:flex;flex-direction:column;gap:3px;align-items:flex-start;min-width:0}
+.v .hint{margin:0}
+.bar{display:block;height:7px;border-radius:999px;background:#EEE9E0;overflow:hidden;min-width:88px}
+.bar i{display:block;height:100%;border-radius:999px;background:var(--green)}
+.bar.mid i{background:var(--yellow)}
+.bar.low i{background:var(--red)}
+.pct{font-weight:700;font-size:14px}
+
+/* Обёртка для набора тем: на телефоне чипы должны переноситься,
+   а не растягивать ячейку по самой длинной теме. */
+.chips{display:flex;flex-wrap:wrap;gap:0;min-width:0}
+.chip{display:inline-block;font-size:12px;padding:3px 9px;border-radius:999px;
+  background:#F3F0E9;color:var(--ink-soft);margin:2px 4px 2px 0;white-space:nowrap}
+.chip.weak{background:#FDECEA;color:#9c3127}
+.badge{font-size:11.5px;font-weight:700;padding:3px 8px;border-radius:999px;white-space:nowrap}
+.badge.live{background:#E6F4EC;color:var(--green)}
+.badge.dead{background:#F1EEE8;color:var(--ink-soft)}
+
+.empty{padding:34px 20px;text-align:center;color:var(--ink-soft);font-size:15px;
+  background:var(--card);border:1px dashed var(--line);border-radius:16px}
+
+/* min-width:0 обязателен: без него длинная ссылка-приглашение задаёт
+   колонке минимальную ширину по своему тексту, и на телефоне вся
+   страница уезжает за экран. */
+.linkbox{display:flex;gap:8px;align-items:center;margin-top:8px;min-width:0;flex-wrap:wrap}
+.linkbox input{flex:1 1 150px;min-width:0;font-family:ui-monospace,Menlo,monospace;font-size:12.5px;
+  padding:9px 11px;border:1.5px solid var(--line);border-radius:10px;background:#FAF8F4;color:var(--ink-soft)}
+
+.overlay{position:fixed;inset:0;background:rgba(22,33,63,.55);z-index:100;
+  display:none;align-items:center;justify-content:center;padding:18px}
+.overlay.on{display:flex}
+.modal{background:var(--card);border-radius:18px;box-shadow:var(--shadow);
+  width:100%;max-width:520px;max-height:92vh;overflow:auto;padding:24px;position:relative}
+.modal h2{margin:0 0 6px}
+.x{position:absolute;top:10px;right:12px;width:34px;height:34px;border:0;background:none;
+  font-size:26px;line-height:1;color:var(--ink-soft);cursor:pointer}
+.sep{border:0;border-top:1px solid var(--line);margin:18px 0}
+
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);
+  background:var(--text);color:#fff;padding:11px 18px;border-radius:12px;font-size:14.5px;
+  opacity:0;pointer-events:none;transition:.2s;z-index:200}
+.toast.on{opacity:1;transform:translateX(-50%)}
+
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.tile b{display:block;font-size:25px;line-height:1.15;letter-spacing:-.02em}
+.tile span{font-size:13px;color:var(--ink-soft)}
+
+.gate{max-width:430px;margin:60px auto;background:var(--card);border:1px solid var(--line);
+  border-radius:18px;padding:26px;box-shadow:var(--shadow)}
+.steps{margin:0;padding-left:22px;font-size:14.5px;color:var(--ink-soft)}
+.steps li{margin:7px 0}
+.steps b{color:var(--text)}
+
+/* ------------------------------------------------------------
+   Журнал на узком экране. Таблица из семи столбцов в телефон не
+   влезает никак, поэтому ниже 900px — там же, где колонки
+   становятся одна под другой — каждая строка становится карточкой.
+   Подписи столбцов берутся из data-l.
+   ------------------------------------------------------------ */
+@media(max-width:900px){
+  .jscroll{overflow:visible}
+  table.j{min-width:0}
+  table.j td{white-space:normal;min-width:0}
+  table.j, table.j tbody, table.j tr, table.j td{display:block;width:100%}
+  table.j{border:0;background:none;box-shadow:none;overflow:visible}
+  table.j tr:first-child{display:none}            /* шапка */
+  table.j tr.row{background:var(--card);border:1px solid var(--line);
+    border-radius:16px;padding:6px 14px;margin-bottom:12px;box-shadow:var(--shadow)}
+  table.j tr.row:hover td{background:none}
+  table.j td{border-bottom:1px solid var(--line);padding:10px 0;
+    display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+  table.j tr.row td:last-child{border-bottom:0;justify-content:flex-start;flex-wrap:wrap}
+  table.j td::before{content:attr(data-l);flex:none;font-size:12px;text-transform:uppercase;
+    letter-spacing:.05em;color:var(--ink-soft);font-weight:700;padding-top:2px}
+  table.j td:first-child{display:block}
+  table.j td:first-child::before{display:none}
+  table.j td:last-child::before{display:none}
+  table.j td > *{text-align:right}
+  .v{align-items:flex-end;margin-left:auto}
+  table.j td:first-child > *{text-align:left}
+  .bar{margin-left:auto}
+  .tiles{grid-template-columns:1fr 1fr}
+  table.j td{flex-wrap:wrap}
+  .chips{justify-content:flex-end}
+  .chip{white-space:normal}
+}
+
+/* ------------------------------------------------------------
+   Работы на проверку: список, экран отправки, экран проверки.
+   ------------------------------------------------------------ */
+.wrow{display:flex;align-items:center;gap:12px;padding:11px 0;
+  border-bottom:1px solid var(--line);cursor:pointer}
+.wrow:last-child{border-bottom:0}
+.wrow:hover{background:#FDFBF7}
+.wrow .main{display:flex;flex-direction:column;flex:1;min-width:0}
+.wrow .main b{font-size:14.5px}
+.wrow .main .hint{margin:1px 0 0}
+.wrow .sc{font-weight:800;font-size:17px;white-space:nowrap}
+.wrow .sc small{font-weight:600;font-size:12px;color:var(--ink-soft);margin-left:4px}
+
+.tsk{border-bottom:1px solid var(--line);padding:4px 0}
+.tsk:last-child{border-bottom:0}
+.trow{display:flex;align-items:center;gap:10px;margin:0;padding:9px 0;
+  font-weight:400;cursor:pointer;flex-wrap:wrap}
+.trow input{width:18px;height:18px;flex:none;accent-color:var(--ink);cursor:pointer}
+.trow b{font-size:14.5px}
+.trow .hint{margin:0;flex:1;min-width:120px}
+.ta{margin:0 0 12px;font-size:14.5px}
+
+/* Отправленный ответ: показывается как есть, менять его уже нельзя. */
+.ansbox{margin-top:10px;padding:12px 14px;background:#FAF8F4;border:1px solid var(--line);
+  border-radius:11px;font-size:14.5px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.note{margin-top:10px;padding:11px 14px;background:#FFF7E0;border-left:3px solid var(--yellow);
+  border-radius:0 10px 10px 0;font-size:14px;line-height:1.5;white-space:pre-wrap}
+.note b{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.05em;
+  color:#8a6a1a;margin-bottom:3px}
+
+/* Шкала баллов на экране проверки. */
+.scale{display:flex;gap:6px;flex-wrap:wrap}
+.scale button{padding:7px 13px;border:1.5px solid var(--line);border-radius:9px;background:#fff;
+  font:inherit;font-size:14px;font-weight:700;color:var(--ink-soft);cursor:pointer}
+.scale button:hover{border-color:var(--ink);color:var(--ink)}
+.scale button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+
+/* Деньги. */
+.money{display:flex;flex-direction:column;gap:9px}
+.mrow{display:flex;align-items:baseline;justify-content:space-between;gap:10px;
+  padding:8px 0;border-bottom:1px solid var(--line)}
+.mrow:last-child{border-bottom:0}
+.mrow span{font-size:14px;color:var(--ink-soft)}
+.mrow b{font-size:17px;white-space:nowrap}
+.mrow.big b{font-size:22px;color:var(--green)}
+.warnbox{margin-top:12px;padding:11px 14px;background:#FFF7E0;border-radius:11px;
+  font-size:13.5px;line-height:1.5;color:#7a5a12}
+
+/* Просроченная работа: подсвечиваем, но в очереди оставляем —
+   она никуда не девается и деньги за неё не возвращаются сами. */
+.badge.late{background:#FDECEA;color:#9c3127}
+
+/* Подзаголовок внутри панели: разделяет два разных сигнала
+   в блоке «что подтянуть» — слабую тему и повторную ошибку. */
+.chead{font-size:12px;text-transform:uppercase;letter-spacing:.05em;
+  color:var(--ink-soft);font-weight:700;margin:0 0 6px}
+
+/* Задание билета: варианты ответа и поля выбора. */
+.trow select{padding:7px 10px;font-size:14px}
+.ansbox{font-family:inherit}
+
+/* ------------------------------------------------------------
+   Динамика по билетам. Один ряд столбиков, один цвет: это одна
+   величина во времени, а не несколько рядов — легенда не нужна,
+   её заменяет заголовок. Значение подписано у каждого столбика:
+   их не больше шести, подписи не слипаются.
+   ------------------------------------------------------------ */
+.chart{display:flex;gap:6px;align-items:stretch;margin-top:4px}
+.chart .col{flex:1;display:flex;flex-direction:column;align-items:center;min-width:0}
+.chart .val{font-size:12.5px;font-weight:700;margin-bottom:4px}
+.chart .barwrap{width:100%;height:104px;display:flex;align-items:flex-end;
+  border-bottom:1px solid var(--line)}
+.chart .bar2{width:100%;max-width:56px;margin:0 auto;background:var(--ink);
+  border-radius:4px 4px 0 0;min-height:3px}
+.chart .lbl{margin-top:6px;font-size:11.5px;color:var(--ink-soft);white-space:nowrap}
+
+/* Изменение по теме: стрелка и число, а не один цвет —
+   иначе при дальтонизме рост и спад неотличимы. */
+.delta{display:inline-flex;align-items:baseline;gap:4px;font-weight:700;white-space:nowrap}
+.delta.up{color:var(--green)}
+.delta.down{color:var(--red)}
+.delta.flat{color:var(--ink-soft)}
+
+/* Многострочное поле заявки: тот же вид, что у .txt, но с ручкой
+   растягивания только по высоте — иначе ломает колонку. */
+textarea.txt{resize:vertical;min-height:84px;line-height:1.45;font-family:inherit}
+
+/* График спроса и предложения на экране проверки. Те же правила, что
+   в тренажёре: ученик и преподаватель смотрят на одну картинку. */
+.chart-box{margin:12px 0 14px;border:1px solid var(--line);border-radius:12px;
+  padding:10px;background:#fff;max-width:480px}
+.chart-svg{width:100%;height:auto;display:block}
+
+/* Отметка «оценено» в заголовке задания на экране проверки. Пока балла
+   нет — красная, поставили — зелёная галочка. Нужна потому, что заданий
+   девять и счётчик внизу виден только в конце длинной страницы. */
+.mark{display:inline-block;margin-left:8px;padding:2px 9px;border-radius:999px;
+  font-size:11.5px;font-weight:700;text-transform:none;letter-spacing:0;
+  vertical-align:middle;background:#FCE9E7;color:var(--red)}
+.mark.on{background:#E6F4EC;color:var(--green)}
+
+/* Нижняя панель на экране проверки. Заданий девять, страница длинная, и
+   раньше до итога и кнопки надо было прокручивать всё до конца. Теперь
+   номера, счётчик и кнопка всегда под рукой: видно, что осталось, и
+   отправить можно с любого места. */
+.checkbar{position:fixed;left:0;right:0;bottom:0;z-index:40;
+  background:rgba(255,255,255,.96);backdrop-filter:blur(8px);
+  border-top:1px solid var(--line);box-shadow:0 -6px 22px rgba(20,16,10,.07)}
+.checkbar-in{max-width:860px;margin:0 auto;padding:10px 20px;
+  display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.jump{display:flex;gap:5px;flex-wrap:wrap}
+.jump button{min-width:32px;padding:5px 7px;border:1.5px solid var(--line);
+  border-radius:8px;background:#fff;font:inherit;font-size:13px;font-weight:700;
+  color:var(--ink-soft);cursor:pointer;line-height:1.1}
+.jump button:hover{border-color:var(--ink);color:var(--ink)}
+.jump button.on{background:#E6F4EC;border-color:var(--green);color:var(--green)}
+.barend{margin-left:auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.barend .hint,.barend .err{margin:0;white-space:nowrap}
+.barend .err:empty{display:none}
+/* Панель перекрывает низ страницы — отдаём ей место. Класс ставит сам
+   экран проверки: :has() понимают не все браузеры, а промах здесь
+   прячет кнопку отправки под панелью. */
+body.has-bar{padding-bottom:104px}
+@media(max-width:620px){
+  .checkbar-in{padding:9px 14px;gap:9px}
+  .barend{margin-left:0;width:100%}
+  .barend .btn{flex:1}
+  body.has-bar{padding-bottom:132px}
+}
+
+/* Критерии ФИПИ: открыты, пока балл не поставлен, и сворачиваются сами,
+   когда он выставлен. По ним и ставят балл — прятать заранее нельзя. */
+.crit{margin-top:10px;padding:11px 14px;background:#FFF7E0;
+  border-left:3px solid var(--yellow);border-radius:0 10px 10px 0}
+.crit>summary{cursor:pointer;list-style:none;font-size:12px;font-weight:700;
+  text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft)}
+.crit>summary::-webkit-details-marker{display:none}
+.crit>summary::after{content:"▾";font-size:11px;padding-left:7px}
+.crit[open]>summary::after{content:"▴"}
+.crit .critbody{margin-top:7px;font-size:14.5px;line-height:1.5;white-space:pre-wrap}
+
+/* Разбивка по слабой теме — раскрывается по нажатию на саму тему. */
+button.chip{border:0;font:inherit;cursor:pointer}
+button.chip.weak:hover{filter:brightness(.96)}
+.wd{margin-top:5px}
+.wd:empty{display:none}
+
+/* Раздел «Билеты»: вкладки кабинета, карточки блоков, задания с ответами. */
+.tabs{display:flex;gap:6px;margin:0 0 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tab{padding:10px 16px;border:0;background:none;font:inherit;font-size:15px;font-weight:700;
+  color:var(--ink-soft);cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-1px}
+.tab:hover{color:var(--ink)}
+.tab.on{color:var(--ink);border-bottom-color:var(--ink)}
+.bgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin-bottom:24px}
+.bcard{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;
+  padding:15px 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;
+  font:inherit;color:var(--text);cursor:pointer}
+.bcard:hover{border-color:var(--ink);box-shadow:var(--shadow)}
+.bcard b{font-size:16px;line-height:1.3}
+.bcard .hint{margin:0}
+.bcard .bn{margin-top:6px;font-size:13px;font-weight:700;color:var(--ink);background:#E8EEFC;
+  padding:2px 9px;border-radius:999px}
+.bq{border-bottom:1px solid var(--line)}
+.bq:last-child{border-bottom:0}
+.bq>summary{cursor:pointer;list-style:none;padding:12px 0;display:flex;flex-direction:column;gap:3px}
+.bq>summary::-webkit-details-marker{display:none}
+.bq>summary:hover .bqh b{color:var(--ink)}
+.bqh{font-size:14.5px}
+.bqh .mono{margin-left:4px}
+.bqh .chip{margin-left:6px;background:#F1EEE8;color:var(--ink-soft)}
+.bqs{font-size:13.5px;color:var(--ink-soft)}
+.bq[open]>summary .bqs{display:none}
+.bqb{padding:0 0 16px}
+.olist{margin:0 0 12px;padding:0;list-style:none;font-size:14.5px}
+.olist li{margin:4px 0}
+.pairs{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.ansline{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 14px;
+  background:#E6F4EC;border-radius:10px}
+.ansline>span:first-child{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--green)}
+.ansline b.mono{font-size:17px;color:var(--text);font-weight:800}
+.chart-legend{display:flex;flex-direction:column;gap:5px;margin-top:8px;font-size:13px;color:#22304E}
+.chart-legend .lg{display:flex;align-items:center;gap:7px;line-height:1.3}
+.chart-legend i{width:14px;height:14px;border-radius:3px;flex-shrink:0}
+@media(max-width:620px){ .pairs{grid-template-columns:1fr} }
+/* Переключатели-«пилюли»: периоды в журнале и номера заданий в билетах. */
+.periods{display:flex;gap:6px;flex-wrap:wrap}
+.per{padding:6px 12px;border:1.5px solid var(--line);border-radius:999px;background:#fff;
+  font:inherit;font-size:13.5px;font-weight:600;color:var(--ink-soft);cursor:pointer}
+.per:hover{border-color:var(--ink);color:var(--ink)}
+.per.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.bqt{margin:0 0 8px;font-size:16px;font-weight:700}
+
+/* Классы-папки в левой колонке кабинета и выбор класса в журнале. */
+.fold{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;margin:0 0 4px;
+  border:1px solid transparent;border-radius:11px;background:none;font:inherit;color:var(--text);
+  cursor:pointer;text-align:left}
+.fold:hover{background:#FAF6EF}
+.fold.on{border-color:var(--ink);background:#F3F6FE}
+.fold .ico{width:22px;text-align:center;font-size:16px;flex:none}
+.fold .fn{flex:1;min-width:0;font-weight:600;font-size:14.5px;overflow-wrap:anywhere}
+.fold .fc{font-size:12.5px;font-weight:700;color:var(--ink-soft);background:#F1EEE8;padding:1px 8px;border-radius:999px}
+.fold.on .fc{background:#E8EEFC;color:var(--ink)}
+.clsact{display:flex;justify-content:space-between;gap:10px;margin-top:10px}
+.lnk{border:0;background:none;padding:0;font:inherit;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer}
+.lnk.red{color:var(--red)}
+.lnk:hover{text-decoration:underline}
+.clssel{display:block;margin-top:6px;max-width:170px;padding:4px 8px;font:inherit;font-size:13px;
+  border:1.5px solid var(--line);border-radius:8px;background:#fff;color:var(--text);cursor:pointer}
+.clssel:hover{border-color:var(--ink)}

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="theme-color" content="#FBF7F0">
+<link rel="icon" href="/favicon.ico?v=5" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/img/icon-32.png?v=5">
+<link rel="icon" type="image/png" sizes="16x16" href="/img/icon-16.png?v=5">
+<link rel="apple-touch-icon" sizes="180x180" href="/img/icon-180.png?v=5">
+<link rel="manifest" href="/site.webmanifest?v=5">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Тренажёр ЕГЭ">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="application-name" content="Тренажёр ЕГЭ">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Как работает тренажёр — Тренажёр ЕГЭ по обществознанию</title>
+<meta name="description" content="Как устроен тренажёр ЕГЭ по обществознанию: режимы, полный вариант, баллы, статистика, повторы, часть 2 и виртуальный учитель, слабые темы и шпаргалки.">
+<link rel="canonical" href="/how-it-works">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#FBFAF6;
+  --grid:#DCE7F0;
+  --ink:#1E3A8A;
+  --ink-soft:#4A5B8C;
+  --line:#C9D4E2;
+  --card:#FFFFFF;
+  --shadow:0 2px 10px rgba(30,58,138,.08);
+  --ff-display:'PT Serif',Georgia,serif;
+  --ff-body:'PT Sans',system-ui,sans-serif;
+  --ff-mono:'PT Mono',ui-monospace,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{
+  font-family:var(--ff-body);color:#22304E;background:var(--paper);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:24px 24px;
+  min-height:100vh;
+}
+.wrap{max-width:760px;margin:0 auto;padding:16px 16px 80px}
+header.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0 18px}
+.brand{font-family:var(--ff-display);font-size:1.35rem;color:var(--ink);text-decoration:none}
+.brand small{display:block;font-family:var(--ff-body);font-weight:400;font-size:.72rem;color:var(--ink-soft);letter-spacing:.04em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:22px;margin-bottom:16px}
+h1{font-family:var(--ff-display);color:var(--ink);font-size:1.5rem;margin-bottom:6px}
+p.lead{color:var(--ink-soft);margin-bottom:18px;line-height:1.5}
+h2{font-family:var(--ff-display);color:var(--ink);font-size:1.08rem;margin:26px 0 10px}
+p,li{font-size:.95rem;line-height:1.65;margin-bottom:10px}
+ol,ul{padding-left:22px}
+a{color:var(--ink)}
+table{width:100%;border-collapse:collapse;margin:14px 0 8px;font-size:.92rem}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font-family:var(--ff-body);font-weight:700;color:var(--ink-soft);font-size:.78rem;text-transform:uppercase;letter-spacing:.05em}
+td:last-child,th:last-child{text-align:right;font-family:var(--ff-mono)}
+tr:last-child td{border-bottom:none}
+.note{font-size:.85rem;color:var(--ink-soft);line-height:1.5}
+.req{font-family:var(--ff-mono);font-size:.88rem;line-height:1.8}
+.back{display:inline-block;margin-top:18px;font-size:.85rem;color:var(--ink-soft);text-decoration:none;border-bottom:1px solid var(--line)}
+.toc{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.88rem;margin:4px 0 6px}
+.ex{background:#F3F6FC;border-left:3px solid var(--ink);border-radius:8px;padding:10px 12px;margin:8px 0 12px;font-size:.92rem;line-height:1.55}
+.cta{display:inline-block;margin-top:6px;padding:10px 18px;border-radius:10px;background:var(--ink);color:#fff;text-decoration:none;font-weight:700}
+table{display:block;overflow-x:auto}
+td:last-child,th:last-child{text-align:left;font-family:var(--ff-body)}
+td:first-child{min-width:150px;font-weight:700;color:var(--ink)}
+@media (max-width:560px){
+  table,tbody,tr,td{display:block;width:100%}
+  th{display:none}
+  tr{padding:10px 0;border-bottom:1px solid var(--line)}
+  tr:last-child{border-bottom:none}
+  td{border:0;padding:2px 0}
+  td:first-child{min-width:0}
+}
+
+/* ---------- новый стиль (сентябрь 2026) ---------- */
+:root{--paper:#FBF7F0;--text:#16213F;--ink:#1F55E0;--ink-soft:#4B5575;--line:#EDE4D8;
+  --ff-display:'Onest','Segoe UI',system-ui,sans-serif;--ff-body:'Onest','Segoe UI',system-ui,sans-serif;--ff-mono:'Onest','Segoe UI',system-ui,sans-serif;
+  --shadow:0 22px 40px -30px rgba(70,40,20,.5)}
+body{background:var(--paper);background-image:none;color:var(--text);font-variant-numeric:tabular-nums}
+.brand{display:grid;grid-template-columns:40px auto;column-gap:12px;align-items:center;font-weight:800;color:var(--text);font-size:1.3rem;line-height:1.05}
+.brand::before{content:"";grid-row:1/3;width:40px;height:40px;border-radius:12px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='22' viewBox='0 0 26 22'%3E%3Cpath d='M13 4C10 1.6 5.5 1 1.5 2v16c4-1 8.5-.4 11.5 2 3-2.4 7.5-3 11.5-2V2C20.5 1 16 1.6 13 4Z' fill='%23fff'/%3E%3Cpath d='M13 4v16' stroke='%231F55E0' stroke-width='1.8'/%3E%3C/svg%3E") center/24px no-repeat,linear-gradient(145deg,#4C7BFF,#1540B3);box-shadow:inset 2px 2px 4px rgba(255,255,255,.35),inset -3px -4px 6px rgba(0,0,0,.2),0 6px 12px -4px rgba(31,85,224,.6)}
+.brand small{grid-column:2;font-weight:500;letter-spacing:0;font-size:.78rem;margin-top:2px}
+.card{border:0;border-radius:26px;box-shadow:var(--shadow);padding:32px}
+h1{font-weight:900;letter-spacing:-.03em;color:var(--text);font-size:2rem;line-height:1.1}
+h2{font-weight:800;letter-spacing:-.01em;color:var(--text)}
+a{color:var(--ink)}
+th{letter-spacing:.02em}
+dt{color:var(--ink-soft)} dd{color:var(--text)}
+.ex{background:#EEF2FD;border-left-color:var(--ink);border-radius:0 14px 14px 0}
+.cta{border-radius:14px;padding:13px 22px;font-weight:600;background:linear-gradient(180deg,#2E63EE,#1540B3);color:#fff;box-shadow:inset 0 2px 0 rgba(255,255,255,.28),0 4px 0 #0F318C}
+.back{color:var(--ink);border-bottom-color:currentColor}
+.toc a{background:#F6EEE3;border-radius:999px;padding:4px 12px;text-decoration:none}
+@media(max-width:560px){.card{padding:22px 18px;border-radius:22px}h1{font-size:1.6rem}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="/">Тренажёр ЕГЭ<small>обществознание</small></a>
+  </header>
+  <main class="card">
+    <h1>Как работает тренажёр</h1>
+    <p class="lead">Коротко о том, что считается решённым, как считаются баллы и статистика, как работают повторы и виртуальный учитель. Читается за 2–3 минуты.</p>
+    <nav class="toc" aria-label="Содержание">
+      <a href="#start">Начало</a><a href="#variant">Полный вариант</a><a href="#score">Баллы</a><a href="#stats">Статистика</a>
+      <a href="#repeat">Повторы</a><a href="#part2">Часть 2</a><a href="#weak">Слабые темы</a><a href="#sync">Сохранение и сброс</a>
+    </nav>
+
+    <h2 id="start">1. С чего начать</h2>
+    <ul>
+      <li><b>Полный вариант</b> — 25 заданий, как на экзамене. Лучший способ понять свой уровень.</li>
+      <li><b>По блокам</b> — задания части 1 по выбранным темам: экономика, право, политика и другие.</li>
+      <li><b>Диаграммы</b> — задания с диаграммами и таблицами.</li>
+      <li><b>Графики</b> — задание 21 про спрос и предложение.</li>
+      <li><b>Часть 2 по номеру</b> — одно задание из 17–25, например только сложные планы №24, до 10 заданий за подход.</li>
+    </ul>
+
+    <h2 id="variant">2. Полный вариант</h2>
+    <p>Сначала решаете часть 1 (задания 1–16) и нажимаете «Завершить часть 1 и проверить». Затем — часть 2 (задания 17–25): пишете ответы, оцениваете их и нажимаете «Сохранить результат».</p>
+    <p><b>Вариант считается решённым только после обеих частей.</b> Если закрыть вариант без проверки, процент результата, средний балл и число решённых вариантов не изменятся. Показатель выданных заданий может увеличиться, потому что задания уже были показаны.</p>
+
+    <h2 id="score">3. Баллы</h2>
+    <p>Баллы — первичные, как в ЕГЭ: за часть 1 — до 28, за часть 2 — до 30, всего <b>58</b>. Двухбалльное задание части 1 при одной ошибке даёт 1 балл. Пустой ответ при проверке — 0 баллов, как на экзамене. Результат виден сразу после проверки и в разделе «Вся статистика».</p>
+
+    <h2 id="stats">4. Что значат цифры в кабинете</h2>
+    <table>
+      <tr><th>Показатель</th><th>Что означает</th></tr>
+      <tr><td>Вариантов решено</td><td>Полные варианты, в которых проверена часть 1 и сохранена часть 2</td></tr>
+      <tr><td>Средний балл за часть 1</td><td>Средний результат части 1 по решённым вариантам, из 28</td></tr>
+      <tr><td>Набранных баллов</td><td>Сколько процентов от возможных баллов вы набрали в <b>проверенных</b> заданиях части 1. Учитываются и частичные баллы: за двухбалльное задание с одной ошибкой — 1 из 2. Открыть задание — не значит ответить: просмотр этот процент не меняет</td></tr>
+      <tr><td>Заданий показано</td><td>Сколько <b>разных</b> заданий из всего банка вам уже выдавалось. Одно задание считается один раз, в каком бы режиме оно ни встретилось. Этот показатель только растёт: новый круг повторов его не уменьшает</td></tr>
+    </table>
+    <p><b>Показано</b> — задание вам выдали. <b>Проверено</b> — задание получило оценку: часть 1 проверена, а ответ части 2 оценён вами (самооценка) или виртуальным учителем. Оценка 0 баллов — тоже проверенное задание. Если есть и самооценка, и оценка виртуального учителя, учитывается оценка учителя; повторная проверка того же задания число проверенных не увеличивает. <b>Осталось новых</b> — сколько заданий этого номера вам ещё не выдавалось.</p>
+    <div class="ex">Пример. Вы открыли 10 заданий №17, а два из них уже встречались вам в полном варианте. Тогда «заданий показано» вырастет на 8, а не на 10: эти два задания уже были посчитаны.</div>
+
+    <h2 id="repeat">5. Повторы</h2>
+    <p>Тренажёр сначала выдаёт задания, которых вы ещё не видели. В полном варианте и тренировках по блокам, когда новые задания заканчиваются, они начинают повторяться.</p>
+    <p>В режиме «Часть 2 по номеру» задания одного номера не повторяются, пока не будут показаны все. После этого тренажёр предложит <b>начать новый круг</b> — только если вы сами согласитесь, и только для этого номера. Этот режим не расходует свежие задания для полных вариантов.</p>
+
+    <h2 id="part2">6. Часть 2 и виртуальный учитель</h2>
+    <p>Ответ на задание части 2 можно оценить двумя способами:</p>
+    <ul>
+      <li><b>самостоятельно</b> — откройте эталон и критерии ФИПИ и поставьте себе балл;</li>
+      <li><b>с помощью виртуального учителя</b> — он проверит ответ по критериям, объяснит, что засчитано, и выставит балл.</li>
+    </ul>
+    <p>Если есть оценка виртуального учителя, учитывается она. Под каждым ответом виден статус: «Черновик», «Оценено самостоятельно» или «Проверено виртуальным учителем».</p>
+    <p>Каждая проверка виртуального учителя расходует одну проверку из вашего доступа. Расход и остаток считает сервер. После каждой проверки тренажёр запрашивает у сервера актуальные цифры, обновляет их на странице и передаёт в другие открытые вкладки этого браузера. На другом устройстве и во вкладке, которая была без связи, цифры обновятся при следующем обращении к серверу — например, когда вы вернётесь во вкладку и связь будет. Если связь оборвалась во время проверки, проверка могла быть списана: тренажёр уточнит остаток у сервера, как только связь восстановится.</p>
+    <p>Когда закончите, нажмите «Сохранить результат». Появится «Результат сохранён». Если связи нет, будет «Не сохранено. Повторить» — ответы не пропадут, просто нажмите «Повторить».</p>
+    <p>Если часть заданий подборки вы не оценили, тренажёр перед сохранением спросит подтверждение: после согласия неоценённые задания записываются в статистику части 2 как 0 баллов, и в неё попадает вся подборка. Это правило записи результата, а не проверка: такие задания не считаются проверенными, и счётчик «Проверено» из-за этого не растёт. Если отменить, ничего не записывается.</p>
+
+    <h2 id="weak">7. Слабые темы и шпаргалки</h2>
+    <p>Когда по теме набирается хотя бы 8 проверенных заданий, тренажёр сравнивает её с остальными. Слабая тема — где процент заметно ниже вашего среднего или ниже 50%. У такой темы две кнопки:</p>
+    <ul>
+      <li><b>Потренировать</b> — сразу 10 заданий по этой теме;</li>
+      <li><b>Повторить</b> — короткие шпаргалки по теме на 2–5 минут, а в конце кнопка «Проверить себя — 10 заданий по теме».</li>
+    </ul>
+    <p>Решайте задания — процент в статистике обновится. Чтение шпаргалок на статистику не влияет.</p>
+
+    <h2 id="sync">8. Сохранение и сброс</h2>
+    <p>Результаты сохраняются в вашем доступе автоматически, поэтому видны и на другом устройстве после входа.</p>
+    <p><b>«Сбросить статистику»</b> удаляет результаты по темам, решённые варианты и список показанных заданий — тренажёр снова начнёт с новых заданий. Доступ и оставшиеся проверки виртуального учителя при этом сохраняются.</p>
+
+    <p style="margin-top:22px"><a class="cta" href="/">Перейти к тренажёру</a></p>
+  </main>
+  <a class="back" href="/">← На главную</a>
+</div>
+</body>
+</html>

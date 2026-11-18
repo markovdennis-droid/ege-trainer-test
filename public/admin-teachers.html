@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Заявки преподавателей</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/cabinet.css?v={{BUILD}}">
+</head>
+<body>
+
+<div class="nav">
+  <a class="logo" href="/"><span class="cube">О</span> Заявки преподавателей</a>
+  <span class="spacer"></span>
+  <span class="who" id="who"></span>
+</div>
+
+<div id="root"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+var $ = function (s) { return document.querySelector(s); };
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){
+  return ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]; }); }
+function ini(n){ return String(n||"?").trim().split(/\s+/).map(function(p){return p[0];}).join("").slice(0,2).toUpperCase(); }
+function when(iso){
+  if (!iso) return "—";
+  var d = new Date(iso); if (isNaN(d)) return "—";
+  return d.toLocaleDateString("ru-RU", { day:"numeric", month:"short" }) + ", " +
+         d.toLocaleTimeString("ru-RU", { hour:"2-digit", minute:"2-digit" });
+}
+function toast(t){
+  var el = $("#toast"); el.textContent = t; el.classList.add("on");
+  clearTimeout(toast._t); toast._t = setTimeout(function(){ el.classList.remove("on"); }, 2600);
+}
+function plural(n, one, few, many){
+  var n10 = n % 10, n100 = n % 100;
+  if (n10 === 1 && n100 !== 11) return one;
+  if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return few;
+  return many;
+}
+
+/* Админ-ключ живёт только в этом браузере и только до закрытия вкладки:
+   sessionStorage, не localStorage. Ключ от всей админки — оставлять его
+   на диске чужого или общего компьютера нельзя. */
+var KEY = null;
+var LIST = [];
+
+/* Ключ уходит заголовком, а в заголовок можно положить только латиницу:
+   кириллица (забыли переключить раскладку) роняет сам fetch — до сервера
+   запрос не доходит. Без этой проверки страница молчала бы. */
+function badChars(k){ return /[^\x20-\x7E]/.test(String(k || "")); }
+
+function api(path, opts){
+  opts = opts || {};
+  if (badChars(KEY)) return Promise.reject(new Error("Ключ набран не латиницей — проверьте раскладку клавиатуры"));
+  return fetch(path, {
+    method: opts.method || "GET",
+    headers: Object.assign({ "x-admin-key": KEY },
+                           opts.body ? { "Content-Type": "application/json" } : {}),
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  }).catch(function(){
+    throw new Error("Нет связи с сервером. Попробуйте ещё раз.");
+  }).then(function(r){
+    return r.json().catch(function(){ return {}; }).then(function(d){
+      if (r.status === 401 || r.status === 403) { KEY = null; drop(); renderGate("Ключ не подошёл."); throw new Error("auth"); }
+      if (!r.ok) throw new Error(d.error || "Сервис недоступен");
+      return d;
+    });
+  });
+}
+
+function keep(k){ try { sessionStorage.setItem("ege_admin_key", k); } catch (e) {} }
+function take(){ try { return sessionStorage.getItem("ege_admin_key"); } catch (e) { return null; } }
+function drop(){ try { sessionStorage.removeItem("ege_admin_key"); } catch (e) {} }
+
+/* ---------- ворота ---------- */
+function renderGate(msg){
+  $("#who").innerHTML = "";
+  $("#root").innerHTML =
+    '<div class="gate">' +
+      '<h2>Заявки преподавателей</h2>' +
+      '<p class="sub">Страница только для владельца сайта.</p>' +
+      '<input class="txt" id="k" type="password" placeholder="Админ-ключ" autocomplete="off">' +
+      '<div class="err" id="e">' + esc(msg || "") + '</div>' +
+      '<button class="btn wide" type="button" id="go">Войти</button>' +
+      '<p class="hint">Ключ хранится только в этой вкладке и забывается, когда вы её закроете.</p>' +
+    '</div>';
+  $("#go").onclick = function(){
+    var k = $("#k").value.trim();
+    if (!k) { $("#e").textContent = "Введите ключ"; return; }
+    if (badChars(k)) { $("#e").textContent = "Ключ набран не латиницей — проверьте раскладку клавиатуры"; return; }
+    KEY = k;
+    var b = this; b.disabled = true;
+    load().then(function(){ keep(k); }).catch(function(err){
+      /* Если ключ не подошёл, api уже перерисовал ворота — надпись там.
+         Сюда попадают только остальные беды: нет связи, сервис лёг. */
+      var box = $("#e"), btn = $("#go");
+      if (btn) btn.disabled = false;
+      if (box && err.message !== "auth" && !box.textContent) box.textContent = err.message;
+    });
+  };
+  $("#k").onkeydown = function(e){ if (e.key === "Enter") $("#go").click(); };
+}
+
+function load(){
+  return api("/api/admin/teachers").then(function(d){
+    LIST = d.teachers || [];
+    render();
+  });
+}
+
+/* ---------- список ---------- */
+function render(){
+  var pend = LIST.filter(function(t){ return t.status === "new"; });
+  var rest = LIST.filter(function(t){ return t.status !== "new"; });
+
+  $("#who").innerHTML = '<span>' + pend.length + ' ' +
+    plural(pend.length, "заявка", "заявки", "заявок") + ' ждёт</span>' +
+    ' <a class="btn gh sm" href="/admin/payouts">Выплаты</a>' +
+    ' <button class="btn gh sm" type="button" id="out">Выйти</button>';
+  $("#out").onclick = function(){ KEY = null; drop(); LIST = []; renderGate(""); };
+
+  var h = '<div class="wrap" style="max-width:880px">';
+
+  h += '<div class="head-row"><h1>Новые заявки</h1>' +
+       '<span class="count">' + pend.length + '</span></div>';
+
+  if (!pend.length) {
+    h += '<div class="panel" style="text-align:center;padding:30px">' +
+         '<p class="sub" style="margin:0">Новых заявок нет.</p></div>';
+  } else {
+    h += pend.map(card).join("");
+  }
+
+  h += '<div class="head-row" style="margin-top:34px"><h1>Решённые</h1>' +
+       '<span class="count">' + rest.length + '</span></div>';
+
+  if (!rest.length) {
+    h += '<div class="panel" style="text-align:center;padding:24px">' +
+         '<p class="sub" style="margin:0">Пока пусто.</p></div>';
+  } else {
+    /* Разметка как в журнале преподавателя: без thead/tbody и с data-l
+       на каждой ячейке. На узком экране строки превращаются в карточки,
+       и подписи берутся именно из data-l — иначе колонки безымянные. */
+    h += '<div class="jscroll"><table class="j">' +
+         '<tr><th>Преподаватель</th><th>Стаж</th><th>Состояние</th><th>Учеников</th><th>Решено</th>' +
+         '<th>Бесплатная проверка</th></tr>' +
+      rest.map(function(t){
+        return '<tr class="row"><td><b>' + esc(t.name) + '</b><br>' +
+            '<small class="mono">' + esc(t.email || "без почты") + '</small></td>' +
+          '<td data-l="Стаж"><span class="v">' +
+            (t.years == null ? "—" : esc(t.years) + " " + plural(t.years, "год", "года", "лет")) + '</span></td>' +
+          '<td data-l="Состояние"><span class="v">' + stateBadge(t) + '</span></td>' +
+          '<td data-l="Учеников"><span class="v">' + (t.students || 0) + '</span></td>' +
+          '<td data-l="Решено"><span class="v">' + esc(when(t.decided || t.created)) + '</span></td>' +
+          /* Право проверять своих учеников бесплатно — только одобренным.
+             Кому именно из учеников, преподаватель отмечает сам в журнале. */
+          '<td data-l="Бесплатная проверка"><span class="v">' + (t.status === "approved"
+            ? '<button class="btn ' + (t.freeAllowed ? "ok" : "gh") + ' sm" type="button" data-free="' +
+              esc(t.id) + '">' + (t.freeAllowed ? "разрешена ✓" : "разрешить") + '</button>'
+            : '<span class="hint">—</span>') + '</span></td></tr>';
+      }).join("") +
+      '</table></div>';
+  }
+
+  h += '</div>';
+  $("#root").innerHTML = h;
+  wire();
+}
+
+function stateBadge(t){
+  if (t.status === "rejected") return '<span class="badge dead">отклонён</span>' +
+    (t.reason ? '<br><small>' + esc(t.reason) + '</small>' : "");
+  if (!t.active) return '<span class="badge dead">отключён</span>';
+  return '<span class="badge live">работает</span>';
+}
+
+/* Карточка заявки: всё, что человек о себе сказал, и два решения.
+   Ссылка на подтверждение открывается в новой вкладке и без реферера —
+   со страницы админки не должно утекать, откуда пришли. */
+function card(t){
+  return '<div class="panel" style="margin-bottom:14px" data-card="' + esc(t.id) + '">' +
+    '<div style="display:flex;align-items:center;gap:13px;margin-bottom:12px">' +
+      '<span class="ava2">' + esc(ini(t.name)) + '</span>' +
+      '<div style="min-width:0"><b style="font-size:17px">' + esc(t.name) + '</b>' +
+        '<div class="hint" style="margin:2px 0 0">' + esc(t.email || "без почты") +
+        ' · заявка от ' + esc(when(t.created)) + '</div></div>' +
+    '</div>' +
+
+    '<div class="split2" style="margin-bottom:12px">' +
+      '<div><div class="hint" style="margin:0">Стаж</div>' +
+        '<b>' + (t.years == null ? "не указан" : esc(t.years) + " " + plural(t.years, "год", "года", "лет")) + '</b></div>' +
+      '<div><div class="hint" style="margin:0">Подтверждение</div>' +
+        (t.proof
+          ? '<a href="' + esc(t.proof) + '" target="_blank" rel="noopener noreferrer">открыть ссылку</a>'
+          : '<b>не дал</b>') + '</div>' +
+    '</div>' +
+
+    (t.about ? '<p class="sub" style="white-space:pre-wrap;margin:0 0 12px">' + esc(t.about) + '</p>' : '') +
+
+    '<hr class="sep">' +
+    '<input class="txt" data-reason="' + esc(t.id) + '" maxlength="500" ' +
+      'placeholder="Причина отказа — уйдёт ему письмом (можно не заполнять)">' +
+    '<div class="err" data-err="' + esc(t.id) + '"></div>' +
+    '<div style="display:flex;gap:9px;flex-wrap:wrap">' +
+      '<button class="btn ok" type="button" data-ok="' + esc(t.id) + '">Одобрить и выслать код</button>' +
+      '<button class="btn gh" type="button" data-no="' + esc(t.id) + '">Отклонить</button>' +
+    '</div></div>';
+}
+
+function wire(){
+  document.querySelectorAll("[data-ok]").forEach(function(b){
+    b.onclick = function(){ decide(b.dataset.ok, true, b); };
+  });
+  document.querySelectorAll("[data-no]").forEach(function(b){
+    b.onclick = function(){ decide(b.dataset.no, false, b); };
+  });
+  document.querySelectorAll("[data-free]").forEach(function(b){
+    b.onclick = function(){ setFree(b.dataset.free, b); };
+  });
+}
+
+/* Бесплатная проверка: работы таких учеников идут без оплаты и без
+   комиссии сайта, поэтому переключаем с подтверждением. */
+function setFree(id, btn){
+  var t = LIST.filter(function(x){ return x.id === id; })[0] || {};
+  var on = !t.freeAllowed;
+  var ask = on
+    ? "Разрешить " + (t.name || "преподавателю") + " бесплатную проверку?\n\n" +
+      "Он сможет отметить своих учеников в журнале, и их работы пойдут к нему без оплаты и без комиссии сайта."
+    : "Запретить " + (t.name || "преподавателю") + " бесплатную проверку?\n\n" +
+      "Отмеченные им ученики снова будут платить за проверку. Уже отправленные работы он проверит как обычно.";
+  if (!confirm(ask)) return;
+  btn.disabled = true;
+  api("/api/admin/teacher/" + encodeURIComponent(id) + "/free", { method: "POST", body: { allowed: on } })
+    .then(function(){ toast(on ? "Бесплатная проверка разрешена" : "Бесплатная проверка запрещена"); return load(); })
+    .catch(function(e){ btn.disabled = false; if (e.message !== "auth") toast(e.message); });
+}
+
+function decide(id, approve, btn){
+  var t = LIST.filter(function(x){ return x.id === id; })[0] || {};
+  var reason = (document.querySelector('[data-reason="' + id + '"]') || {}).value || "";
+  var ask = approve
+    ? "Одобрить " + (t.name || "преподавателя") + "?\n\nКод для входа уйдёт на " + (t.email || "почту") + " сразу."
+    : "Отклонить " + (t.name || "заявку") + "?\n\n" + (reason.trim()
+        ? "Причина уйдёт письмом:\n" + reason.trim()
+        : "Письмо уйдёт без объяснения причины.");
+  if (!confirm(ask)) return;
+
+  var err = document.querySelector('[data-err="' + id + '"]');
+  if (err) err.textContent = "";
+  btn.disabled = true;
+  api("/api/admin/teacher/" + encodeURIComponent(id) + "/decide",
+      { method: "POST", body: { approve: approve, reason: reason } })
+    .then(function(d){
+      toast(approve
+        ? (d.mailed ? "Одобрено, код отправлен" : "Одобрено. Почты нет — код не отправлен")
+        : "Отклонено");
+      return load();
+    })
+    .catch(function(e){
+      btn.disabled = false;
+      if (e.message === "auth") return;
+      if (err) err.textContent = e.message;
+      else toast(e.message);
+    });
+}
+
+/* ---------- старт ---------- */
+(function(){
+  var k = take();
+  if (!k) return renderGate("");
+  KEY = k;
+  load().catch(function(e){ if (e.message !== "auth") renderGate(e.message); });
+})();
+</script>
+</body>
+</html>

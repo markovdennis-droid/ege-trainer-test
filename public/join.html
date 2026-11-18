@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Приглашение преподавателя · Тренажёр ЕГЭ по обществознанию</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/cabinet.css?v={{BUILD}}">
+</head>
+<body>
+
+<div class="nav">
+  <a class="logo" href="/"><span class="cube">О</span> Тренажёр ЕГЭ · обществознание</a>
+</div>
+
+<div id="root">
+  <div class="wrap" style="max-width:560px"><div class="panel" style="padding:24px">
+    <p class="sub" style="margin:0">Проверяем приглашение…</p>
+  </div></div>
+</div>
+
+<script>
+"use strict";
+var $ = function (s) { return document.querySelector(s); };
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){
+  return ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]; }); }
+function ini(n){ return String(n||"?").trim().split(/\s+/).map(function(p){return p[0];}).join("").slice(0,2).toUpperCase(); }
+
+var PRICE = "{{PRICE}}";
+var TOKEN = new URLSearchParams(location.search).get("i") || "";
+
+/* Токен приглашения сервер уже положил в cookie при открытии этой
+   страницы. Дальше ученик уходит на оплату и возвращается на главную —
+   в адресе токена уже нет, а cookie доживает до первого входа по коду,
+   и связь ставится там. */
+(async function(){
+  if (!TOKEN) return bad("Приглашение не найдено", "Проверьте ссылку — возможно, она скопирована не полностью.");
+  try {
+    var r = await fetch("/api/invite/" + encodeURIComponent(TOKEN));
+    var d = await r.json().catch(function(){ return {}; });
+    if (!r.ok) return bad("Приглашение не найдено", d.error || "Проверьте ссылку — возможно, она скопирована не полностью.");
+    if (!d.live) return bad("Приглашение не действует", d.why || "Попросите преподавателя прислать новую ссылку.");
+    offer(d);
+  } catch (e) {
+    bad("Не удалось проверить приглашение", "Попробуйте открыть ссылку ещё раз.");
+  }
+})();
+
+function bad(title, text){
+  $("#root").innerHTML =
+    '<div class="gate"><h2>' + esc(title) + '</h2>' +
+    '<p class="sub">' + esc(text) + '</p>' +
+    '<a class="btn gh wide" href="/">На главную</a></div>';
+}
+
+function offer(d){
+  $("#root").innerHTML =
+    '<div class="wrap" style="max-width:560px">' +
+      '<div class="panel" style="padding:24px">' +
+        '<div style="display:flex;align-items:center;gap:13px;margin-bottom:16px">' +
+          '<span class="ava2" style="width:50px;height:50px;font-size:16px">' + esc(ini(d.teacherName)) + '</span>' +
+          '<div><div class="hint" style="margin:0">Вас приглашает</div>' +
+          '<b style="font-size:19px">' + esc(d.teacherName || "преподаватель") + '</b>' +
+          (d.group ? '<div class="hint" style="margin:0">' + esc(d.group) + '</div>' : '') +
+          '</div></div>' +
+
+        (d.name ? '<p class="sub">Приглашение выписано на имя <b>' + esc(d.name) + '</b>.</p>' : '') +
+
+        '<hr class="sep">' +
+
+        '<h2>Что дальше</h2>' +
+        '<ol class="steps" style="margin:12px 0 18px">' +
+          '<li>Покупаете доступ к тренажёру — <b>' + esc(PRICE) + ' ₽ на год</b>. ' +
+              'Цена обычная: приглашение скидки не даёт, и преподаватель с неё ничего не получает.</li>' +
+          '<li>Код приходит на почту.</li>' +
+          '<li>Входите по коду — и вы в журнале у преподавателя. Отдельно ничего делать не нужно.</li>' +
+        '</ol>' +
+
+        '<p class="hint">Преподаватель будет видеть, сколько вы решили, насколько точно и какие ' +
+           'темы проседают. Ваши ответы и черновики ему не показываются.</p>' +
+
+        '<a class="btn wide" href="/#sec-price">Купить доступ за ' + esc(PRICE) + ' ₽</a>' +
+        '<a class="btn gh wide" href="/#sec-login" style="margin-top:9px">Доступ уже есть — войти по коду</a>' +
+        '<p class="hint" style="text-align:center;margin-bottom:0">Приглашение запомнено в этом браузере ' +
+           'и сработает при входе.</p>' +
+      '</div>' +
+    '</div>';
+}
+</script>
+</body>
+</html>

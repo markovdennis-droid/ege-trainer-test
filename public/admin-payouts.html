@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Выплаты преподавателям · служебное</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/cabinet.css?v={{BUILD}}">
+<style>
+  .tbl{width:100%;border-collapse:collapse;font-size:14.5px}
+  .tbl th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.06em;
+    color:var(--ink-soft);font-weight:700;padding:0 10px 9px;white-space:nowrap}
+  .tbl td{padding:11px 10px;border-top:1px solid var(--line);vertical-align:top}
+  .tbl td.num,.tbl th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .tbl tr.owing td{background:#FFFCF3}
+  .who-cell b{display:block}
+  .who-cell small{color:var(--ink-soft)}
+  .pay{display:flex;gap:6px;align-items:center;justify-content:flex-end}
+  .pay input{width:96px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;
+    font:inherit;font-variant-numeric:tabular-nums;text-align:right}
+  .hist{margin-top:8px;font-size:13px;color:var(--ink-soft)}
+  .hist div{padding:3px 0}
+  .hist button{background:none;border:0;color:var(--red);cursor:pointer;font:inherit;padding:0 0 0 8px}
+  .zero{color:var(--ink-soft)}
+  .big{font-size:26px;font-weight:800;letter-spacing:-.01em}
+  @media(max-width:760px){
+    .tbl thead{display:none}
+    .tbl,.tbl tbody,.tbl tr,.tbl td{display:block;width:100%}
+    .tbl tr{border-top:1px solid var(--line);padding:10px 0}
+    .tbl td{border:0;padding:3px 0;text-align:left}
+    .tbl td.num{text-align:left}
+    .tbl td::before{content:attr(data-l);display:inline-block;min-width:140px;
+      color:var(--ink-soft);font-size:12.5px}
+    .pay{justify-content:flex-start}
+  }
+</style>
+</head>
+<body>
+
+<div class="nav">
+  <a class="logo" href="/"><span class="cube">О</span> Выплаты преподавателям</a>
+  <div class="spacer"></div>
+  <div class="who" id="who"></div>
+</div>
+
+<div id="root"></div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* Реестр выплат. Деньги за проверку части 2 приходят на счёт владельца
+   сайта; доля преподавателя переводится вручную, и здесь видно, кому
+   сколько причитается и что уже отдано.
+
+   Ключ держим только в памяти вкладки: страница служебная, открывается
+   раз в неделю, и забытый в localStorage админ-ключ дороже удобства. */
+var KEY = "";
+var DATA = null;
+
+function $(s){ return document.querySelector(s); }
+function esc(v){
+  return String(v == null ? "" : v).replace(/[&<>"']/g, function(c){
+    return { "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c];
+  });
+}
+function money(n){ return (Number(n) || 0).toLocaleString("ru-RU") + " ₽"; }
+function when(iso){
+  if (!iso) return "—";
+  var d = new Date(iso);
+  return d.toLocaleDateString("ru-RU", { day:"numeric", month:"short", year:"numeric" });
+}
+function toast(t){
+  var el = $("#toast");
+  el.textContent = t; el.classList.add("on");
+  setTimeout(function(){ el.classList.remove("on"); }, 2600);
+}
+
+async function api(path, opts){
+  opts = opts || {};
+  var r = await fetch(path, {
+    method: opts.method || "GET",
+    headers: Object.assign({ "x-admin-key": KEY },
+                           opts.body ? { "Content-Type": "application/json" } : {}),
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  });
+  var d = await r.json().catch(function(){ return {}; });
+  if (r.status === 403) { KEY = ""; renderGate("Ключ не подошёл."); throw new Error("auth"); }
+  if (!r.ok) throw new Error(d.error || "Сервис недоступен");
+  return d;
+}
+
+function renderGate(msg){
+  $("#who").textContent = "";
+  $("#root").innerHTML =
+    '<div class="wrap" style="max-width:420px">' +
+      '<div class="panel" style="margin-top:40px">' +
+        '<h2>Служебная страница</h2>' +
+        '<p class="sub">Реестр выплат преподавателям. Введите админ-ключ.</p>' +
+        '<input class="txt" id="k" type="password" autocomplete="off" placeholder="админ-ключ">' +
+        '<div class="err" id="e">' + esc(msg || "") + '</div>' +
+        '<button class="btn wide" type="button" id="go" style="margin-top:12px">Войти</button>' +
+      '</div></div>';
+  $("#go").onclick = enter;
+  $("#k").onkeydown = function(ev){ if (ev.key === "Enter") enter(); };
+  $("#k").focus();
+}
+
+async function enter(){
+  KEY = $("#k").value.trim();
+  if (!KEY) { $("#e").textContent = "Введите ключ"; return; }
+  try { await load(); } catch (e) {
+    if (e.message !== "auth") $("#e").textContent = e.message;
+  }
+}
+
+async function load(){
+  DATA = await api("/api/admin/payouts");
+  render();
+}
+
+function render(){
+  var rows = DATA.teachers || [];
+  var t = DATA.totals || {};
+  $("#who").innerHTML = '<span>комиссия сайта ' + DATA.commission + '%</span>' +
+    ' <a class="btn gh sm" href="/admin/teachers">Заявки</a>';
+
+  var h = '<div class="wrap" style="max-width:1100px">' +
+    '<h1 class="page">Выплаты преподавателям</h1>' +
+    '<p class="sub">Ученики платят за проверку на ваш счёт. Здесь видно, сколько ' +
+      'причитается каждому преподавателю и что уже переведено. Запись выплаты ' +
+      'ничего не переводит — это отметка, что деньги отправлены.</p>' +
+
+    '<div class="tiles">' +
+      '<div class="tile"><b>' + money(t.owed) + '</b><span>к выплате сейчас</span></div>' +
+      '<div class="tile"><b>' + money(t.paid) + '</b><span>выплачено всего</span></div>' +
+      '<div class="tile"><b>' + money(t.fee) + '</b><span>ваша комиссия</span></div>' +
+      '<div class="tile"><b>' + money(t.pending) + '</b><span>в непроверенных работах</span></div>' +
+    '</div>';
+
+  if (!rows.length) {
+    h += '<div class="empty">Преподавателей пока нет.</div></div>';
+    $("#root").innerHTML = h;
+    return;
+  }
+
+  h += '<div class="panel"><table class="tbl"><thead><tr>' +
+    '<th>Преподаватель</th>' +
+    '<th class="num">Проверено</th>' +
+    '<th class="num">Заработал</th>' +
+    '<th class="num">Выплачено</th>' +
+    '<th class="num">К выплате</th>' +
+    '<th class="num">Отметить выплату</th>' +
+    '</tr></thead><tbody>';
+
+  rows.forEach(function(r){
+    h += '<tr' + (r.owed > 0 ? ' class="owing"' : '') + '>' +
+      '<td class="who-cell" data-l="Преподаватель">' +
+        '<b>' + esc(r.name) + '</b>' +
+        '<small>' + esc(r.email || "почты нет") +
+          (r.price == null ? " · ставка не назначена" : " · " + money(r.price) + " за работу") +
+          (r.active ? "" : " · кабинет отключён") + '</small>' +
+        '<div class="hist" id="h-' + esc(r.id) + '"></div>' +
+      '</td>' +
+      '<td class="num" data-l="Проверено">' + r.done +
+        (r.queued ? '<br><span class="zero">+' + r.queued + ' в очереди</span>' : '') + '</td>' +
+      '<td class="num" data-l="Заработал">' + money(r.earned) + '</td>' +
+      '<td class="num" data-l="Выплачено">' +
+        (r.paid ? money(r.paid) : '<span class="zero">—</span>') +
+        (r.lastPayout ? '<br><span class="zero">' + esc(when(r.lastPayout)) + '</span>' : '') + '</td>' +
+      '<td class="num" data-l="К выплате"><b>' +
+        (r.owed ? money(r.owed) : '<span class="zero">—</span>') + '</b></td>' +
+      '<td class="num" data-l="Отметить выплату">' +
+        (r.owed > 0
+          ? '<div class="pay">' +
+              '<input type="number" inputmode="numeric" min="1" max="' + r.owed + '" ' +
+                'value="' + r.owed + '" data-amt="' + esc(r.id) + '">' +
+              '<button class="btn sm" type="button" data-pay="' + esc(r.id) + '">Выплатил</button>' +
+            '</div>'
+          : '<span class="zero">—</span>') +
+        '<div class="err" id="e-' + esc(r.id) + '"></div>' +
+      '</td>' +
+    '</tr>';
+  });
+
+  h += '</tbody></table></div>' +
+    '<p class="sub" style="margin-top:14px">Нажмите на имя, чтобы посмотреть историю выплат.</p>' +
+    '</div>';
+
+  $("#root").innerHTML = h;
+  wire();
+}
+
+function wire(){
+  document.querySelectorAll("[data-pay]").forEach(function(b){
+    b.onclick = function(){ pay(b.dataset.pay); };
+  });
+  document.querySelectorAll(".who-cell b").forEach(function(el){
+    el.style.cursor = "pointer";
+    el.onclick = function(){
+      var id = el.parentNode.querySelector(".hist").id.slice(2);
+      history(id);
+    };
+  });
+}
+
+async function pay(id){
+  var input = document.querySelector('[data-amt="' + CSS.escape(id) + '"]');
+  var err = $("#e-" + CSS.escape(id));
+  var amount = Math.round(Number(input.value));
+  err.textContent = "";
+  if (!(amount > 0)) { err.textContent = "Сумма больше нуля"; return; }
+
+  var row = (DATA.teachers || []).filter(function(r){ return r.id === id; })[0] || {};
+  if (!confirm("Отметить выплату " + money(amount) + " преподавателю " + (row.name || "") + "?\n\n" +
+               "Деньги при этом не переводятся — перевод вы делаете сами. Это запись в реестре.")) return;
+
+  var btn = document.querySelector('[data-pay="' + CSS.escape(id) + '"]');
+  btn.disabled = true; btn.textContent = "Пишем…";
+  try {
+    await api("/api/admin/payout", { method: "POST", body: { teacherId: id, amount: amount } });
+    toast("Записано: " + money(amount));
+    await load();
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Выплатил";
+    if (e.message !== "auth") err.textContent = e.message;
+  }
+}
+
+/* История выплат: раскрывается под именем, оттуда же ошибочную запись
+   можно убрать — отменить проще, чем жить с неверной суммой. */
+async function history(id){
+  var box = $("#h-" + CSS.escape(id));
+  if (box.dataset.open === "1") { box.dataset.open = "0"; box.innerHTML = ""; return; }
+  box.dataset.open = "1";
+  box.textContent = "Загружаем…";
+  try {
+    var d = await api("/api/admin/payouts/" + encodeURIComponent(id));
+    if (!(d.payouts || []).length) { box.textContent = "Выплат ещё не было."; return; }
+    box.innerHTML = d.payouts.map(function(p){
+      return '<div>' + esc(when(p.at)) + ' — ' + money(p.amount) +
+             (p.note ? ' · ' + esc(p.note) : '') +
+             '<button type="button" data-del="' + p.id + '">убрать</button></div>';
+    }).join("");
+    box.querySelectorAll("[data-del]").forEach(function(b){
+      b.onclick = async function(ev){
+        ev.stopPropagation();
+        if (!confirm("Убрать эту запись из реестра?\n\nДолг преподавателю вырастет на сумму записи.")) return;
+        try {
+          await api("/api/admin/payout/" + b.dataset.del, { method: "DELETE" });
+          toast("Запись убрана");
+          await load();
+        } catch (e) { if (e.message !== "auth") toast(e.message); }
+      };
+    });
+  } catch (e) {
+    if (e.message !== "auth") box.textContent = e.message;
+  }
+}
+
+renderGate("");
+</script>
+</body>
+</html>

@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Споры об оценке · служебное</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/cabinet.css?v={{BUILD}}">
+<style>
+  .case{border-top:1px solid var(--line);padding:16px 0}
+  .case:first-child{border-top:0}
+  .case.done{opacity:.55}
+  .case-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+  .case-head b{font-size:17px}
+  .tag{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;
+    background:#FFF3DC;color:#8A5A00;white-space:nowrap}
+  .tag.ok{background:#E8F6EE;color:#1C7C45}
+  .tag.mine{background:#EEF2FF;color:#2A3F8F}
+  .case-head small{color:var(--ink-soft);font-size:12.5px}
+  .says{background:#FFFCF3;border-left:3px solid #E0B050;padding:10px 12px;
+    border-radius:0 10px 10px 0;margin:0 0 12px;white-space:pre-wrap;line-height:1.55}
+  .fold{margin:0 0 8px}
+  .fold summary{cursor:pointer;font-weight:700;font-size:14px;padding:5px 0}
+  .fold .body{white-space:pre-wrap;line-height:1.6;font-size:14.5px;
+    background:#F7F8FC;padding:11px 13px;border-radius:10px;margin-top:4px}
+  .crit{margin:6px 0 0 18px;padding:0;font-size:14px;line-height:1.6}
+  .crit b{font-variant-numeric:tabular-nums}
+  .crit .no b{color:var(--red)}
+  .crit .yes b{color:var(--green)}
+  .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .acts .btn{padding:7px 14px;font-size:14px}
+  .empty{color:var(--ink-soft);padding:24px 0}
+</style>
+</head>
+<body>
+
+<div class="nav">
+  <a class="logo" href="/"><span class="cube">О</span> Споры об оценке</a>
+  <div class="spacer"></div>
+  <div class="who" id="who"></div>
+</div>
+
+<div id="root"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* Заявки «не согласен с оценкой» от учеников. Балл по ним не меняется
+   автоматически — страница нужна, чтобы живой человек прочитал ответ,
+   сверил с критериями и решил сам.
+
+   Ключ держим только в памяти вкладки: страница служебная, и забытый
+   в localStorage админ-ключ дороже удобства. */
+var KEY = "";
+var ITEMS = [];
+
+function $(s){ return document.querySelector(s); }
+function esc(v){
+  return String(v == null ? "" : v).replace(/[&<>"']/g, function(c){
+    return { "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c];
+  });
+}
+/* Ключ уходит заголовком, а в заголовок можно положить только латиницу:
+   с кириллицей fetch отказывается отправлять запрос вовсе, и страница
+   молча остаётся пустой. Проверяем заранее и говорим про раскладку. */
+function badChars(k){ return /[^\x20-\x7E]/.test(String(k || "")); }
+
+function when(iso){
+  if (!iso) return "—";
+  var d = new Date(iso);
+  return d.toLocaleString("ru-RU", { day:"numeric", month:"long", hour:"2-digit", minute:"2-digit" });
+}
+function toast(t){
+  var el = $("#toast");
+  el.textContent = t; el.classList.add("on");
+  setTimeout(function(){ el.classList.remove("on"); }, 2600);
+}
+
+async function api(path, opts){
+  opts = opts || {};
+  if (badChars(KEY)) return Promise.reject(new Error("Ключ набран не латиницей — проверьте раскладку клавиатуры"));
+  var r = await fetch(path, {
+    method: opts.method || "GET",
+    headers: Object.assign({ "x-admin-key": KEY },
+                           opts.body ? { "Content-Type": "application/json" } : {}),
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  }).catch(function(){ throw new Error("Сеть недоступна"); });
+  var d = await r.json().catch(function(){ return {}; });
+  if (r.status === 403) { KEY = ""; renderGate("Ключ не подошёл."); throw new Error("auth"); }
+  if (!r.ok) throw new Error(d.error || "Сервис недоступен");
+  return d;
+}
+
+function renderGate(msg){
+  $("#who").textContent = "";
+  $("#root").innerHTML =
+    '<div class="wrap" style="max-width:420px">' +
+      '<div class="panel" style="margin-top:40px">' +
+        '<h2>Служебная страница</h2>' +
+        '<p class="sub">Заявки «не согласен с оценкой». Введите админ-ключ.</p>' +
+        '<input class="txt" id="k" type="password" autocomplete="off" placeholder="админ-ключ">' +
+        '<div class="err" id="e">' + esc(msg || "") + '</div>' +
+        '<button class="btn wide" type="button" id="go" style="margin-top:12px">Войти</button>' +
+      '</div></div>';
+  $("#go").onclick = enter;
+  $("#k").onkeydown = function(ev){ if (ev.key === "Enter") enter(); };
+  $("#k").focus();
+}
+
+async function enter(){
+  var k = $("#k").value.trim();
+  if (!k) { $("#e").textContent = "Введите ключ"; return; }
+  if (badChars(k)) { $("#e").textContent = "Ключ набран не латиницей — проверьте раскладку клавиатуры"; return; }
+  KEY = k;
+  try { await load(); } catch (e) {
+    if (e.message !== "auth") $("#e").textContent = e.message;
+  }
+}
+
+async function load(){
+  var d = await api("/api/admin/disputes?limit=100");
+  ITEMS = d.items || [];
+  render(d);
+}
+
+function critHtml(list){
+  if (!list || !list.length) return "";
+  return '<ul class="crit">' + list.map(function(c){
+    var full = c.ptsMax != null ? (c.pts === c.ptsMax) : !!c.met;
+    var verdict = c.ptsMax != null
+      ? '<b>' + c.pts + ' из ' + c.ptsMax + '</b>'
+      : '<b>' + (c.met ? "засчитано" : "не засчитано") + '</b>';
+    return '<li class="' + (full ? "yes" : "no") + '">' + verdict + ' — ' +
+           esc(c.label || ("критерий " + c.n)) +
+           (c.comment ? ": " + esc(c.comment) : "") + '</li>';
+  }).join("") + '</ul>';
+}
+
+function caseHtml(it){
+  var crit = it.criteria;
+  if (typeof crit === "string") { try { crit = JSON.parse(crit); } catch (e) { crit = []; } }
+  return '<div class="case' + (it.handled ? " done" : "") + '" id="case-' + it.id + '">' +
+    '<div class="case-head">' +
+      '<b>Задание №' + esc(it.task_n) + '</b>' +
+      '<span class="tag">модель: ' + it.ai_score + ' из ' + it.max_score + '</span>' +
+      (it.self_score != null
+        ? '<span class="tag mine">засчитано ученику: ' + it.self_score + ' из ' + it.max_score + '</span>'
+        : '') +
+      (it.handled ? '<span class="tag ok">разобрано</span>' : '') +
+      '<small>' + esc(it.task_id) + ' · ' + when(it.at) + '</small>' +
+    '</div>' +
+    (it.comment ? '<p class="says">' + esc(it.comment) + '</p>' : '') +
+    '<details class="fold"><summary>Ответ ученика</summary>' +
+      '<div class="body">' + esc(it.answer || "—") + '</div></details>' +
+    '<details class="fold"><summary>Что сказал виртуальный учитель</summary>' +
+      '<div class="body">' + esc(it.summary || "—") + critHtml(crit) + '</div></details>' +
+    '<div class="acts">' +
+      (it.handled
+        ? '<button class="btn secondary" type="button" onclick="mark(' + it.id + ',false)">Вернуть в работу</button>'
+        : '<button class="btn" type="button" onclick="mark(' + it.id + ',true)">Разобрано</button>') +
+    '</div>' +
+  '</div>';
+}
+
+function render(d){
+  $("#who").textContent = "открытых: " + d.open + " из " + d.count;
+  var open = ITEMS.filter(function(i){ return !i.handled; });
+  var done = ITEMS.filter(function(i){ return i.handled; });
+  $("#root").innerHTML =
+    '<div class="wrap">' +
+      '<div class="panel">' +
+        '<h2>Ждут разбора</h2>' +
+        '<p class="sub">Ученик не согласился с виртуальным учителем и поставил балл сам — ' +
+          'в его итог пошёл именно он. Машина заново ничего не проверяла. ' +
+          'Здесь видно оба балла: если расхождения систематические, проверку стоит править.</p>' +
+        (open.length ? open.map(caseHtml).join("") : '<div class="empty">Пусто. Споров нет.</div>') +
+      '</div>' +
+      (done.length
+        ? '<div class="panel"><h2>Разобранные</h2>' + done.map(caseHtml).join("") + '</div>'
+        : '') +
+    '</div>';
+}
+
+async function mark(id, handled){
+  try {
+    await api("/api/admin/disputes/" + id, { method: "POST", body: { handled: handled } });
+    toast(handled ? "Помечено разобранным" : "Вернули в работу");
+    await load();
+  } catch (e) {
+    if (e.message !== "auth") toast(e.message);
+  }
+}
+
+renderGate("");
+</script>
+</body>
+</html>

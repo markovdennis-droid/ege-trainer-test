@@ -1,0 +1,1559 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Кабинет преподавателя · Тренажёр ЕГЭ по обществознанию</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/cabinet.css?v={{BUILD}}">
+</head>
+<body>
+
+<div class="nav">
+  <a class="logo" href="/"><span class="cube">О</span> Кабинет преподавателя</a>
+  <div class="spacer"></div>
+  <div class="who" id="who"></div>
+</div>
+
+<div id="root"></div>
+
+<!-- окно приглашения -->
+<div class="overlay" id="win">
+  <div class="modal">
+    <button class="x" type="button" id="winClose" aria-label="Закрыть">&times;</button>
+    <h2>Добавить ученика</h2>
+    <p class="sub">Ученик платит за доступ сам, по обычной цене. Кабинет для вас бесплатный,
+       и с его оплаты вы ничего не получаете.</p>
+
+    <p class="hint" style="margin:6px 0 0">Одна ссылка — один ученик. Имя впишите заранее:
+       оно сразу встанет в журнале, и вы будете знать, кто подключился.
+       Класс — папка в журнале: ученик сразу попадёт в неё.</p>
+    <div class="split2" style="margin-top:10px">
+      <div><label for="pName">Имя и фамилия</label><input class="txt" id="pName" maxlength="100" placeholder="Аня Ковалёва"></div>
+      <div><label for="pGroup">Класс</label><input class="txt" id="pGroup" maxlength="60" placeholder="11А" list="clsList"><datalist id="clsList"></datalist></div>
+    </div>
+    <label for="gDays">Срок действия ссылки, дней</label>
+    <input class="txt" id="gDays" type="number" min="1" max="365" placeholder="без срока">
+    <button class="btn wide" type="button" id="makePersonal" style="margin-top:14px">Создать приглашение</button>
+
+    <div class="err" id="winErr"></div>
+
+    <div id="made" style="display:none;margin-top:18px">
+      <hr class="sep">
+      <h3 class="chead" style="margin:0">Готовая ссылка</h3>
+      <div class="linkbox">
+        <input id="madeUrl" readonly>
+        <button class="btn gh sm" type="button" id="copyMade">Копировать</button>
+      </div>
+      <p class="hint">Откроется у ученика страницей «вас приглашает…» — можно проверить самому.</p>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+var $ = function (s) { return document.querySelector(s); };
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){
+  return ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]; }); }
+function ini(n){ return String(n||"?").trim().split(/\s+/).map(function(p){return p[0];}).join("").slice(0,2).toUpperCase(); }
+function toast(t){ var e=$("#toast"); e.textContent=t; e.classList.add("on"); setTimeout(function(){e.classList.remove("on");},2200); }
+/* Код доступа ученика преподавателю не показываем: это не идентификатор,
+   а пароль. По нему можно войти в тренажёр вместо ученика, а так как
+   доступ держится на одном устройстве, такой вход ещё и выкинет самого
+   ученика. Оставляем хвост — его хватает, чтобы различить двух тёзок. */
+function mask(code){
+  var c = String(code || "");
+  return c.length > 6 ? "····" + c.slice(-6) : c;
+}
+function plural(n,a,b,c){ var n10=n%10,n100=n%100;
+  if(n10===1&&n100!==11) return a; if(n10>=2&&n10<=4&&(n100<12||n100>14)) return b; return c; }
+function when(iso){
+  if(!iso) return "—";
+  var d = Math.floor((Date.now() - Date.parse(iso)) / 86400000);
+  if (d <= 0) return "сегодня";
+  if (d === 1) return "вчера";
+  if (d < 7)  return d + " дн. назад";
+  return new Date(iso).toLocaleDateString("ru-RU", { day:"numeric", month:"long" });
+}
+
+/* Срок приглашения — дата в будущем, а when() рассчитан на прошлое и
+   любой будущий срок показывал как «до сегодня». Здесь нужен точный
+   момент: иначе непонятно, успеет ли ученик перейти по ссылке. */
+function until(iso){
+  if (!iso) return "";
+  var d = new Date(iso);
+  if (Date.parse(iso) - Date.now() <= 0) return "срок истёк";
+  var time = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  var now = new Date();
+  var tomorrow = new Date(now.getTime() + 86400000);
+  if (d.toDateString() === now.toDateString())      return "до сегодня, " + time;
+  if (d.toDateString() === tomorrow.toDateString()) return "до завтра, " + time;
+  return "до " + d.toLocaleDateString("ru-RU", { day: "numeric", month: "long" }) + ", " + time;
+}
+
+var TOKEN_KEY = "ege_teacher_v1";
+var store = {
+  get: function(){ try { return localStorage.getItem(TOKEN_KEY) || ""; } catch(e){ return mem; } },
+  set: function(v){ mem = v; try { localStorage.setItem(TOKEN_KEY, v); } catch(e){} },
+  del: function(){ mem = ""; try { localStorage.removeItem(TOKEN_KEY); } catch(e){} }
+};
+var mem = "";
+
+var ME = null;
+var picked = null;          // код выбранного ученика — фильтр журнала
+var cache = { students: [], invites: [], works: [], money: null };
+var openWork = null;        // id работы, открытой на проверку
+var editWork = null;        // id проверенной работы, которую исправляют
+var period = "all";         // период в журнале: all | d30 | d7
+var cls = null;             // папка журнала: null — все, "" — без класса, иначе название класса
+var tab = "cab";            // вкладка кабинета: cab — журнал и работы, bank — билеты
+
+/* Все запросы кабинета ходят с токеном. Сервер по нему определяет
+   преподавателя сам — браузер не передаёт, чей журнал показать. */
+async function api(path, opts){
+  opts = opts || {};
+  var r = await fetch(path, {
+    method: opts.method || "GET",
+    headers: Object.assign({ "Authorization": "Bearer " + store.get() },
+                           opts.body ? { "Content-Type": "application/json" } : {}),
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  });
+  var d = await r.json().catch(function(){ return {}; });
+  if (r.status === 401) { store.del(); ME = null; renderGate("Войдите заново."); throw new Error("auth"); }
+  if (!r.ok) throw new Error(d.error || "Сервис недоступен");
+  return d;
+}
+
+async function boot(){
+  if (!store.get()) return renderGate("");
+  try {
+    ME = await api("/api/teacher/me");
+    await reload();
+  } catch (e) {
+    if (e.message !== "auth") renderGate(e.message);
+  }
+}
+
+async function reload(){
+  var a = await api("/api/teacher/students");
+  var b = await api("/api/teacher/invites");
+  var c = await api("/api/teacher/queue?status=all");
+  cache.students = a.students || [];
+  cache.invites = b.invites || [];
+  cache.works = c.works || [];
+  cache.money = c.money || { queued: 0, done: 0, earned: 0, pending: 0 };
+  renderCabinet();
+}
+
+/* ---------- вход ---------- */
+function renderGate(msg){
+  $("#who").innerHTML = "";
+  $("#root").innerHTML =
+    '<div class="gate"><h2>Вход в кабинет</h2>' +
+    '<p class="sub">Код приходит на почту при заведении кабинета. Пароля нет намеренно: ' +
+    'доступ ученика привязан к одному устройству, и пароль эту защиту снял бы.</p>' +
+    '<label for="tc">Код преподавателя</label>' +
+    '<input class="txt" id="tc" placeholder="TCH-XXXXXX-XXXXXX" autocapitalize="characters" spellcheck="false">' +
+    '<div class="err" id="e">' + esc(msg) + '</div>' +
+    '<button class="btn wide" type="button" id="go">Войти</button>' +
+    '<p class="hint">Кода нет? <a href="/tutor">Заведите кабинет</a> — придёт на почту, бесплатно.</p></div>';
+
+  $("#go").onclick = async function(){
+    var btn = $("#go"), code = $("#tc").value.trim();
+    if (!code) { $("#e").textContent = "Введите код"; return; }
+    btn.disabled = true; btn.textContent = "Входим…";
+    try {
+      var r = await fetch("/api/teacher/auth", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: code })
+      });
+      var d = await r.json().catch(function(){ return {}; });
+      if (!r.ok) { btn.disabled = false; btn.textContent = "Войти"; $("#e").textContent = d.error || "Код не подошёл"; return; }
+      store.set(d.token);
+      boot();
+    } catch (e) {
+      btn.disabled = false; btn.textContent = "Войти";
+      $("#e").textContent = "Нет связи с сервером. Попробуйте позже.";
+    }
+  };
+  $("#tc").onkeydown = function(e){ if (e.key === "Enter") $("#go").click(); };
+}
+
+/* ---------- кабинет ---------- */
+function renderCabinet(){
+  var list = cache.students, invites = cache.invites;
+
+  $("#who").innerHTML = '<span>' + esc(ME.name) + '</span><span class="ava">' + esc(ini(ME.name)) + '</span>' +
+    ' <button class="btn gh sm" type="button" id="out">Выйти</button>';
+  $("#out").onclick = function(){ store.del(); ME = null; picked = null; openWork = null;
+    tab = "cab"; cls = null; cache.bank = null; bankBlocksCache = null; bankUi = { block: null, line: "all", q: "" }; renderGate(""); };
+
+  /* Открыта работа — показываем экран проверки вместо кабинета. */
+  if (openWork != null) {
+    var w = (cache.works || []).filter(function(x){ return x.id === openWork; })[0];
+    if (w) return renderCheck(w);
+    openWork = null;
+  }
+
+  if (tab === "bank") return renderBank();
+
+  document.body.classList.remove("has-bar");
+
+  var active = list.filter(function(s){ return s.activated; }).length;
+  var tasks = list.reduce(function(a,s){ return a + (s.stats ? s.stats.tasks : 0); }, 0);
+
+  var h = '<div class="wrap wide">' + tabsHtml() + '<div class="cols">';
+
+  /* боковая колонка: сначала классы-папки, под ними ученики выбранной */
+  var classes = allClasses();
+  if (cls && classes.indexOf(cls) < 0) cls = null;          // класс удалили или переименовали
+  var inCls = list.filter(inSelected);
+  var noCls = list.filter(function(s){ return !s.group; }).length;
+
+  h += '<aside><div class="panel"><h3>Классы</h3>' +
+    folderHtml(null, "Все ученики", list.length) +
+    classes.map(function(c){
+      return folderHtml(c, c, list.filter(function(s){ return s.group === c; }).length);
+    }).join("") +
+    (noCls && classes.length ? folderHtml("", "Без класса", noCls) : "") +
+    '<button class="btn gh sm wide" type="button" id="newCls" style="margin-top:10px">+ Новый класс</button>' +
+    (cls ? '<div class="clsact"><button type="button" class="lnk" id="renCls">Переименовать</button>' +
+           '<button type="button" class="lnk red" id="delCls">Удалить класс</button></div>' : '') +
+    '</div>';
+
+  h += '<div class="panel" style="margin-top:16px"><h3>' +
+       (cls == null ? 'Ученики' : esc(cls === "" ? "Без класса" : cls)) + ' · ' + inCls.length + '</h3>';
+  if (!inCls.length) {
+    h += '<p class="sub" style="margin:0">' + (list.length
+      ? 'В этом классе пока никого. Переведите учеников из журнала — у каждого есть выбор класса — или пригласите новых.'
+      : 'Пока никого. Создайте ссылку-приглашение и отправьте её ученикам.') + '</p>';
+  } else {
+    h += inCls.map(function(s){
+      return '<div class="stu' + (picked === s.code ? ' on' : '') + '" data-stu="' + esc(s.code) + '">' +
+        '<span class="ava2">' + esc(ini(s.name || "?")) + '</span>' +
+        '<span class="nm"><b>' + esc(s.name || "без имени") + '</b>' +
+        '<small>' + esc(s.group || "без класса") + '</small></span>' +
+        (s.activated ? '' : '<span class="pend">не входил</span>') + '</div>';
+    }).join("");
+  }
+  h += '<button class="btn wide" type="button" id="add" style="margin-top:14px">Добавить ученика</button></div>';
+
+  /* ставка за проверку */
+  /* Пояснение про цену нужно в полном виде ровно один раз — когда
+     ставку назначают. Дальше оно занимает полэкрана и его перестают
+     читать, поэтому сворачивается в строку с возможностью раскрыть. */
+  var priceWhat = 'Это <b>одна сумма за проверку одного билета</b>: ' +
+        'часть 2 целиком, все девять заданий 17–25. Ученик отправляет билет полностью ' +
+        'и платит за него один раз — отдельной цены за задание нет. Самопроверку и ' +
+        'проверку у виртуального учителя ученик берёт отдельно, вас они не касаются.';
+
+  h += '<div class="panel" style="margin-top:16px"><h3>Проверка работ</h3>' +
+       (ME.price == null
+         ? '<p class="hint" style="margin:0 0 10px">' + priceWhat + '</p>'
+         : '<details class="what"><summary>одна сумма за проверку билета</summary>' +
+           '<div class="hint" style="margin:7px 0 0">' + priceWhat + '</div></details>') +
+       '<div style="display:flex;gap:8px;align-items:center">' +
+         '<input class="txt" id="pr" type="number" inputmode="numeric" style="flex:1 1 90px" ' +
+           'min="' + ME.priceMin + '" max="' + ME.priceMax + '" placeholder="не назначена" ' +
+           'value="' + (ME.price == null ? "" : ME.price) + '">' +
+         '<b style="font-size:16px">₽</b>' +
+         '<button class="btn sm" type="button" id="savePr">Сохранить</button>' +
+       '</div>' +
+       '<div class="hint" id="prCalc"></div>' +
+       '<div class="err" id="prErr"></div>' +
+
+       /* Витрина. Выключено по умолчанию: кабинет заводят, чтобы вести
+          своих, и поток со стороны нужен не всем. */
+       '<hr class="sep" style="margin:14px 0">' +
+       '<label class="swrow"><input type="checkbox" id="openSw"' + (ME.open ? ' checked' : '') + '>' +
+         '<span><b>Принимаю новых учеников</b>' +
+         '<small>Ваша карточка появится в списке преподавателей на сайте: имя, стаж, ' +
+         'то, что вы написали о себе, цена и оценка. Ученик сможет подключиться сам.</small></span></label>' +
+       '<div class="err" id="openErr"></div>' +
+       (ME.freeAllowed
+         ? '<hr class="sep" style="margin:14px 0">' +
+           '<p class="hint" style="margin:0"><b>Бесплатная проверка включена.</b> Отметьте в журнале ' +
+           'флажком «проверяю бесплатно» тех учеников, чьи работы берёте без оплаты. ' +
+           'Они отправляют часть 2 без покупки проверок; за такие работы начислений нет. ' +
+           (ME.freeLimit ? 'Один ученик может отправить бесплатно не больше ' + ME.freeLimit + ' работ в день. ' : '') +
+           'Остальные ученики платят как обычно.</p>'
+         : '') +
+       myRatingHtml() +
+       '</div>';
+
+  /* приглашения */
+  h += '<div class="panel" style="margin-top:16px"><h3>Приглашения</h3>';
+  if (!invites.length) {
+    h += '<p class="sub" style="margin:0">Приглашений нет.</p>';
+  } else {
+    h += invites.map(function(i){
+      var used = i.uses > 0 ? "ученик подключился" : "ждёт ученика";
+      return '<div style="padding:9px 0;border-bottom:1px solid var(--line)">' +
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+        '<b style="font-size:14px">' + esc(i.name || i.groupName || "без класса") + '</b>' +
+        '<span class="badge ' + (i.live ? "live" : "dead") + '">' + (i.live ? "действует" : "не действует") + '</span></div>' +
+        '<div class="hint" style="margin:3px 0 0">' + used +
+        (i.expires ? ' · ' + until(i.expires) : '') + '</div>' +
+        '<div class="linkbox"><input readonly value="' + esc(inviteUrl(i.token)) + '">' +
+        '<button class="btn gh sm" type="button" data-copy="' + esc(i.token) + '">Копировать</button>' +
+        (i.live
+          ? '<button class="btn gh sm" type="button" data-revoke="' + esc(i.token) + '">Отозвать</button>'
+          : '<button class="btn gh sm" type="button" data-delinv="' + esc(i.token) + '">Убрать</button>') +
+        '</div></div>';
+    }).join("");
+  }
+  h += '</div>';
+
+  /* код доступа */
+  h += '<div class="panel" style="margin-top:16px"><h3>Код доступа</h3>' +
+       '<p class="hint" style="margin:0 0 10px">Если письмо с кодом попало к посторонним — ' +
+          'выпустите новый. Прежний перестанет работать сразу, ученики и приглашения ' +
+          'останутся при вас.</p>' +
+       '<button class="btn gh sm wide" type="button" id="rotate">Выпустить новый код</button></div>';
+
+  h += '</aside>';
+
+  /* журнал */
+  h += '<main>';
+
+  var money = cache.money || { queued: 0, done: 0, earned: 0, pending: 0, paid: 0, owed: 0 };
+  h += '<div class="tiles">' +
+    tile(list.length, "учеников") +
+    tile(money.queued, "работ ждут проверки") +
+    tile(money.done, "работ проверено") +
+    tile(money.earned + " ₽", "заработано") +
+    '</div>';
+  /* Деньги в одну строку под плитками: заработанное — это начисление,
+     а не перевод, и преподаватель должен видеть, что уже получил. */
+  if (money.earned || money.paid) {
+    h += '<p class="hint" style="margin:-6px 0 18px">Выплачено ' + (money.paid || 0) + ' ₽' +
+         ' · к выплате ' + (money.owed || 0) + ' ₽' +
+         (money.pending ? ' · ещё ' + money.pending + ' ₽ в работах на проверке' : '') +
+         (money.lastPayout ? ' · последняя выплата ' + esc(when(money.lastPayout)) : '') + '</p>';
+  }
+
+  /* Порядок выплат. Сумма на экране без объяснения, когда её получишь,
+     рождает письма «а где деньги» — дешевле написать один раз здесь. */
+  if (money.earned || money.done || money.queued) {
+    h += '<p class="hint" style="margin:-10px 0 18px">Деньги копятся по мере проверок. ' +
+         'Раз в месяц мы сверяем суммы и переводим вашу часть; ' +
+         'реквизиты уточним перед первым переводом.</p>';
+  }
+
+  /* работы на проверку — выше журнала: это то, за чем преподаватель
+     заходит каждый день, а журнал смотрят раз в неделю */
+  h += renderWorks();
+
+  h += '<div class="head-row"><h1>Журнал' +
+       (cls != null ? ' <span style="color:var(--ink)">· ' + esc(cls === "" ? "без класса" : cls) + '</span>' : '') + '</h1>' +
+       '<div class="periods">' +
+         [["all","всё время"],["d30","за месяц"],["d7","за неделю"]].map(function(x){
+           return '<button type="button" class="per' + (period === x[0] ? " on" : "") +
+                  '" data-per="' + x[0] + '">' + x[1] + '</button>';
+         }).join("") +
+       '</div>';
+  if (picked) {
+    var p = list.filter(function(s){ return s.code === picked; })[0];
+    if (p) h += '<button class="btn gh sm" type="button" id="clear">только ' +
+      esc((p.name || "ученик").split(" ")[0]) + ' ✕</button>';
+  }
+  h += '</div>';
+
+  var rows = picked ? list.filter(function(s){ return s.code === picked; }) : inCls;
+
+  if (!rows.length) {
+    h += list.length
+      ? '<div class="empty">В этом классе пока никого.<br>Выберите класс ученику в журнале — в папке «Все ученики».</div>'
+      : '<div class="empty">Учеников пока нет.<br>' +
+        'Создайте ссылку-приглашение и отправьте её в чат класса.</div>';
+  } else {
+    h += '<div class="jscroll"><table class="j"><tr><th>Ученик</th><th>Решено</th><th>Баллы, %</th>' +
+         '<th>Слабые темы</th><th>Решал</th><th></th></tr>';
+    h += rows.map(function(s){
+      var st = s.stats || { tasks:0, full:0, pts:0, max:0 };
+      /* За период показываем разницу с ранним срезом. Если срезов за
+         этот срок ещё нет — честно пишем, что данных нет: ноль здесь
+         читался бы как «ничего не решал». */
+      var noData = false;
+      if (period !== "all") {
+        var need = period === "d7" ? 7 : 30;
+        var base = (s.base || {})[period];
+        var since = (s.base || {}).since;
+        var have = since && (Date.now() - Date.parse(since)) / 86400000 >= need;
+        if (!have) { noData = true; }
+        else {
+          var b = base || { tasks:0, full:0, pts:0, max:0 };
+          st = { tasks: Math.max(0, (st.tasks||0) - (b.tasks||0)),
+                 full:  Math.max(0, (st.full||0)  - (b.full||0)),
+                 pts:   Math.max(0, (st.pts||0)   - (b.pts||0)),
+                 max:   Math.max(0, (st.max||0)   - (b.max||0)) };
+        }
+      }
+      var pct = (!noData && st.max) ? Math.round(st.pts / st.max * 100) : null;
+      var cls = pct == null ? "" : (pct >= 75 ? "" : pct >= 50 ? " mid" : " low");
+      return '<tr class="row"><td><b>' + esc(s.name || "без имени") + '</b>' +
+        clsSelect(s, classes) +
+        '<div class="mono">' + esc(mask(s.code)) + '</div>' +
+        /* Флажок виден, только если владелец сайта дал кабинету право
+           на бесплатную проверку. */
+        (ME.freeAllowed
+          ? '<label class="hint" style="display:flex;align-items:center;gap:6px;margin:6px 0 0;cursor:pointer">' +
+            '<input type="checkbox" data-free="' + esc(s.code) + '"' + (s.free ? ' checked' : '') + '>' +
+            'проверяю бесплатно</label>'
+          : '') + '</td>' +
+        '<td data-l="Решено"><span class="v">' +
+          (noData ? '<span class="hint">—</span>' : (st.tasks || "—")) +
+          (!noData && st.tasks ? '<span class="hint">верно ' + st.full + '</span>' : '') + '</span></td>' +
+        '<td data-l="Баллы, %"><span class="v">' + (pct == null
+          ? '<span class="hint">' + (noData ? "срез не набрался" : "нет данных") + '</span>'
+          : '<span class="pct">' + pct + '%</span>' +
+            '<span class="bar' + cls + '"><i style="width:' + pct + '%"></i></span>' +
+            '<span class="hint">' + st.pts + ' из ' + st.max + ' б.</span>') + '</span></td>' +
+        '<td data-l="Слабые темы">' + ((s.weak && s.weak.length)
+          ? '<span class="chips">' + s.weak.map(function(w, wi){
+              return '<button type="button" class="chip weak" data-weak="' + esc(s.code) +
+                     '" data-wi="' + wi + '">' + esc(w.topic) + ' · ' +
+                     Math.round(w.share * 100) + '%</button>'; }).join("") + '</span>' +
+            '<div class="hint wd" id="wd-' + esc(s.code) + '"></div>'
+          : '<span class="hint">' + (st.tasks ? "нет провалов" : "не начинал") + '</span>') + '</td>' +
+        '<td data-l="Решал">' + (s.progressUpdated
+          ? esc(when(s.progressUpdated))
+          : '<span class="hint">' + (st.tasks ? "давно" : "не начинал") + '</span>') + '</td>' +
+        '<td style="white-space:nowrap">' +
+          '<button class="btn gh sm" type="button" data-rename="' + esc(s.code) + '">Имя</button> ' +
+
+          '<button class="btn gh sm" type="button" data-off="' + esc(s.code) + '">Отключить</button></td></tr>';
+    }).join("");
+    h += '</table></div>';
+    h += '<p class="hint" style="margin-top:12px">' +
+         (period === "all" ? ''
+           : 'За период показано то, что прибавилось: разница с состоянием на начало срока. ' +
+             'Срезы начали копиться с обновлением, поэтому у новых учеников неделя наберётся ' +
+             'через неделю, а месяц — через месяц. Слабые темы и «Решал» всегда за всё время. ') +
+         '«Баллы, %» — доля полученных баллов от максимума ' +
+         'по решённым заданиям. Слабой считается тема, где набрано меньше 60 % и где тема весит ' +
+         'хотя бы 5 баллов: по одному заданию выводов не делаем. Нажмите на тему — покажем разбивку. ' +
+         '«Решал» — когда ученик последний раз занимался; вход в тренажёр без решения сюда не идёт. ' +
+         'Ответы из тренировок и черновики учеников вам не показываются; ' +
+         'работу, которую ученик отправил вам на проверку, вы видите целиком.</p>';
+  }
+
+  h += '</main></div></div>';
+  $("#root").innerHTML = h;
+  wire();
+}
+
+/* ---------- классы ----------
+   Класс ученика — поле group его связи с преподавателем. Список папок —
+   сохранённые классы плюс всё, что уже встречается у учеников и в
+   приглашениях: так прежние «группы» сами стали классами. */
+function allClasses(){
+  var seen = {}, out = [];
+  var add = function(c){ c = String(c || "").trim(); if (c && !seen[c]) { seen[c] = 1; out.push(c); } };
+  ((ME && ME.classes) || []).forEach(add);
+  (cache.students || []).forEach(function(s){ add(s.group); });
+  (cache.invites || []).forEach(function(i){ add(i.groupName); });
+  return out.sort(function(a, b){ return a.localeCompare(b, "ru", { numeric: true }); });
+}
+function inSelected(s){
+  if (cls == null) return true;
+  if (cls === "") return !s.group;
+  return s.group === cls;
+}
+function folderHtml(key, label, n){
+  var on = cls === key;
+  return '<button type="button" class="fold' + (on ? ' on' : '') + '" data-cls="' +
+    (key == null ? '*' : esc(key)) + '"><span class="ico">' + (key == null ? '\u2630' : '\u{1F4C1}') + '</span>' +
+    '<span class="fn">' + esc(label) + '</span><span class="fc">' + n + '</span></button>';
+}
+function clsSelect(s, classes){
+  return '<select class="clssel" data-move="' + esc(s.code) + '" aria-label="Класс ученика">' +
+    '<option value=""' + (s.group ? '' : ' selected') + '>без класса</option>' +
+    classes.map(function(c){
+      return '<option value="' + esc(c) + '"' + (s.group === c ? ' selected' : '') + '>' + esc(c) + '</option>';
+    }).join("") +
+    '<option value="__new__">+ новый класс…</option></select>';
+}
+async function classOp(body, okText){
+  try {
+    var d = await api("/api/teacher/classes", { method: "POST", body: body });
+    ME.classes = d.classes || [];
+    if (okText) toast(okText);
+    return true;
+  } catch (e) { if (e.message !== "auth") toast(e.message); return false; }
+}
+function wireClasses(){
+  document.querySelectorAll("[data-cls]").forEach(function(el){
+    el.onclick = function(){
+      var k = el.dataset.cls;
+      cls = k === "*" ? null : k;
+      picked = null;
+      renderCabinet();
+    };
+  });
+  var nb = $("#newCls");
+  if (nb) nb.onclick = async function(){
+    var v = prompt("Название класса, например 11А или «Группа вт/чт»:", "");
+    if (v == null || !v.trim()) return;
+    if (await classOp({ op: "add", name: v }, "Класс создан")) { cls = v.trim().replace(/\s+/g, " "); renderCabinet(); }
+  };
+  var rb = $("#renCls");
+  if (rb) rb.onclick = async function(){
+    var v = prompt("Новое название класса:", cls);
+    if (v == null || !v.trim() || v.trim() === cls) return;
+    if (await classOp({ op: "rename", from: cls, to: v }, "Класс переименован")) {
+      cls = v.trim().replace(/\s+/g, " ");
+      await reload();
+    }
+  };
+  var db = $("#delCls");
+  if (db) db.onclick = async function(){
+    var n = (cache.students || []).filter(function(s){ return s.group === cls; }).length;
+    if (!confirm("Удалить класс «" + cls + "»?\n\n" + (n
+        ? "Ученики (" + n + ") останутся в журнале, их статистика не пропадёт — они просто окажутся «без класса»."
+        : "В нём нет учеников."))) return;
+    if (await classOp({ op: "delete", name: cls }, "Класс удалён")) { cls = null; await reload(); }
+  };
+  document.querySelectorAll("[data-move]").forEach(function(el){
+    var before = el.value;
+    el.onchange = async function(){
+      var v = el.value;
+      if (v === "__new__") {
+        v = prompt("Название нового класса:", "");
+        if (v == null || !v.trim()) { el.value = before; return; }
+        v = v.trim().replace(/\s+/g, " ");
+      }
+      el.disabled = true;
+      try {
+        await api("/api/teacher/students/" + encodeURIComponent(el.dataset.move) + "/group",
+                  { method: "POST", body: { group: v } });
+        if (v && ((ME.classes || []).indexOf(v) < 0)) ME.classes = (ME.classes || []).concat(v);
+        var stu = (cache.students || []).filter(function(s){ return s.code === el.dataset.move; })[0];
+        toast((stu && stu.name ? stu.name.split(" ")[0] : "Ученик") + (v ? " → " + v : " — без класса"));
+        await reload();
+      } catch (e) { el.value = before; el.disabled = false; if (e.message !== "auth") toast(e.message); }
+    };
+  });
+}
+
+function tile(n, label){ return '<div class="tile"><b>' + n + '</b><span>' + label + '</span></div>'; }
+function inviteUrl(token){ return location.origin + "/join?i=" + encodeURIComponent(token); }
+
+/* Свой рейтинг преподаватель видит с первой оценки — это его работа.
+   Ученикам он показывается только с пятой: круглая пятёрка от двух
+   человек говорит меньше, чем число проверенных работ. */
+function myRatingHtml(){
+  if (!ME.ratingCount) {
+    return '<p class="hint" style="margin:10px 0 0">Оценок пока нет. ' +
+           'Ученик может оценить вас после пятой проверенной работы.</p>';
+  }
+  var shown = ME.ratingCount >= ME.ratingShowFrom;
+  var full = Math.floor(Number(ME.rating));
+  var line = "";
+  for (var i = 1; i <= 5; i++) line += (i <= full ? "\u2605" : "\u2606");
+  return '<p class="hint" style="margin:10px 0 0">Ваша оценка: ' +
+    '<span style="color:#E8A317">' + line + '</span> ' +
+    '<b>' + String(ME.rating).replace(".", ",") + '</b> · ' +
+    ME.ratingCount + ' ' + plural(ME.ratingCount, "оценка", "оценки", "оценок") +
+    (shown ? '' : ' · ученикам покажем с ' + ME.ratingShowFrom + '-й') + '</p>';
+}
+
+function wire(){
+  wireTabs();
+  /* Слабая тема раскрывается в строчку с разбивкой. Списка самих ошибок
+     у нас нет и быть не может: ученик присылает сводку по темам, а не
+     ответы — так и обещано в журнале. Показываем то, что есть. */
+  document.querySelectorAll("[data-weak]").forEach(function(el){
+    el.onclick = function(){
+      var box = $("#wd-" + cssEsc(el.dataset.weak));
+      if (!box) return;
+      var stu = (cache.students || []).filter(function(s){ return s.code === el.dataset.weak; })[0];
+      var w = stu && stu.weak ? stu.weak[Number(el.dataset.wi)] : null;
+      if (!w) return;
+      var line = w.topic + ": " + (w.tasks || 0) + " " +
+                 plural(w.tasks || 0, "задание", "задания", "заданий") +
+                 ", набрано " + w.pts + " из " + w.max + " " +
+                 plural(w.max, "балла", "баллов", "баллов");
+      if (box.textContent === line) { box.textContent = ""; return; }
+      box.textContent = line;
+    };
+  });
+
+  document.querySelectorAll("[data-stu]").forEach(function(el){
+    el.onclick = function(){
+      picked = (picked === el.dataset.stu) ? null : el.dataset.stu;
+      renderCabinet();
+    };
+  });
+  document.querySelectorAll("[data-work]").forEach(function(el){
+    el.onclick = function(){ openWork = Number(el.dataset.work); renderCabinet(); };
+  });
+  document.querySelectorAll("[data-per]").forEach(function(el){
+    el.onclick = function(){ period = el.dataset.per; renderCabinet(); };
+  });
+
+  var sw = $("#openSw");
+  if (sw) sw.onchange = async function(){
+    var want = sw.checked;
+    $("#openErr").textContent = "";
+    sw.disabled = true;
+    try {
+      var d = await api("/api/teacher/open", { method: "POST", body: { open: want } });
+      ME.open = d.open;
+      toast(d.open ? "Вы в списке преподавателей" : "Убрали из списка");
+    } catch (e) {
+      sw.checked = !want;
+      if (e.message !== "auth") $("#openErr").textContent = e.message;
+    } finally { sw.disabled = false; }
+  };
+
+  var clear = $("#clear");
+  if (clear) clear.onclick = function(){ picked = null; renderCabinet(); };
+
+  $("#add").onclick = function(){
+    $("#clsList").innerHTML = allClasses().map(function(c){ return '<option value="' + esc(c) + '">'; }).join("");
+    $("#pGroup").value = cls || "";
+    $("#made").style.display = "none";
+    $("#winErr").textContent = "";
+    $("#win").classList.add("on");
+  };
+
+  document.querySelectorAll("[data-copy]").forEach(function(el){
+    el.onclick = function(){ copy(inviteUrl(el.dataset.copy)); };
+  });
+  /* Убрать отработавшее приглашение. Ученик, пришедший по нему, остаётся
+     в журнале: удаляется только сама ссылка. */
+  document.querySelectorAll("[data-delinv]").forEach(function(el){
+    el.onclick = async function(){
+      if (!confirm("Убрать это приглашение из списка?\n\nСсылка уже не действует. Ученик, который по ней подключился, останется в журнале.")) return;
+      el.disabled = true;
+      try {
+        await api("/api/teacher/invites/" + encodeURIComponent(el.dataset.delinv) + "/delete", { method: "POST" });
+        toast("Приглашение убрано");
+        await reload();
+      } catch (e) {
+        el.disabled = false;
+        if (e.message !== "auth") toast(e.message);
+      }
+    };
+  });
+  document.querySelectorAll("[data-revoke]").forEach(function(el){
+    el.onclick = async function(){
+      if (!confirm("Отозвать приглашение?\n\nУже подключённые ученики останутся, новые по этой ссылке не пройдут.")) return;
+      try { await api("/api/teacher/invites/" + encodeURIComponent(el.dataset.revoke) + "/revoke", { method: "POST" });
+            toast("Приглашение отозвано"); await reload(); }
+      catch (e) { if (e.message !== "auth") toast(e.message); }
+    };
+  });
+  document.querySelectorAll("[data-rename]").forEach(function(el){
+    el.onclick = async function(){
+      var cur = cache.students.filter(function(s){ return s.code === el.dataset.rename; })[0];
+      var v = prompt("Имя ученика:", (cur && cur.name) || "");
+      if (v == null) return;
+      try { await api("/api/teacher/students/" + encodeURIComponent(el.dataset.rename) + "/name", { method:"POST", body:{ name: v } });
+            await reload(); }
+      catch (e) { if (e.message !== "auth") toast(e.message); }
+    };
+  });
+  wireClasses();
+  document.querySelectorAll("[data-free]").forEach(function(el){
+    el.onchange = async function(){
+      var on = el.checked;
+      el.disabled = true;
+      try { await api("/api/teacher/students/" + encodeURIComponent(el.dataset.free) + "/free", { method:"POST", body:{ free: on } });
+            toast(on ? "Этому ученику проверка бесплатная" : "Проверка снова платная");
+            await reload(); }
+      catch (e) { el.checked = !on; el.disabled = false; if (e.message !== "auth") toast(e.message); }
+    };
+  });
+  document.querySelectorAll("[data-off]").forEach(function(el){
+    el.onclick = async function(){
+      if (!confirm("Отключить ученика от вашего кабинета?\n\nЕго доступ и результаты останутся при нём — разрывается только связь с вами.")) return;
+      try { await api("/api/teacher/students/" + encodeURIComponent(el.dataset.off) + "/unlink", { method: "POST" });
+            if (picked === el.dataset.off) picked = null;
+            toast("Ученик отключён"); await reload(); }
+      catch (e) { if (e.message !== "auth") toast(e.message); }
+    };
+  });
+
+  /* Ставка. Считаем прямо под полем, пока человек печатает: иначе
+     комиссия выясняется только после сохранения, и цена выглядит
+     обманом. Расчёт здесь — для глаз; деньги всегда считает сервер. */
+  var pr = $("#pr");
+  function showCalc(){
+    var v = Math.round(Number(String(pr.value).replace(",", ".")));
+    var box = $("#prCalc");
+    if (!pr.value.trim()) {
+      box.innerHTML = 'Ставка не назначена — работы на проверку к вам не отправляются.';
+      return;
+    }
+    if (!isFinite(v) || v < ME.priceMin || v > ME.priceMax) {
+      box.innerHTML = 'От ' + ME.priceMin + ' до ' + ME.priceMax + ' ₽.';
+      return;
+    }
+    var fee = Math.floor(v * ME.commission / 100);
+    box.innerHTML = 'За один билет ученик платит <b>' + v + ' ₽</b> · вам <b>' + (v - fee) + ' ₽</b>' +
+                    ' · сервису ' + fee + ' ₽ (' + ME.commission + '%)';
+  }
+  pr.oninput = function(){ $("#prErr").textContent = ""; showCalc(); };
+  pr.onkeydown = function(e){ if (e.key === "Enter") $("#savePr").click(); };
+  showCalc();
+
+  $("#savePr").onclick = async function(){
+    var b = this; b.disabled = true;
+    $("#prErr").textContent = "";
+    try {
+      var d = await api("/api/teacher/price", { method: "POST", body: { price: pr.value.trim() } });
+      ME.price = d.price; ME.share = d.share;
+      showCalc();
+      toast(d.price == null ? "Ставка снята" : "Ставка сохранена: " + d.price + " ₽");
+    } catch (e) {
+      if (e.message !== "auth") $("#prErr").textContent = e.message;
+    }
+    b.disabled = false;
+  };
+
+  $("#rotate").onclick = async function(){
+    if (!confirm("Выпустить новый код?\n\nПрежний перестанет работать сразу, и вас выкинет из кабинета. Новый код придёт на почту. Ученики и приглашения останутся при вас.")) return;
+    try {
+      var d = await api("/api/teacher/rotate", { method: "POST" });
+      store.del(); ME = null;
+      renderGate(d.mailed ? "Новый код отправлен на вашу почту." : "Новый код выпущен. Почта не указана — напишите в поддержку.");
+    } catch (e) { if (e.message !== "auth") toast(e.message); }
+  };
+}
+
+/* График спроса и предложения — тот же, что видит ученик в тренажёре.
+   Перенесён из app.js без изменений: преподаватель должен смотреть на
+   ту же картинку, иначе он проверяет вслепую. */
+function buildSupplyDemand(kind){
+  kind = kind || "S_right";
+  var W=440,H=320,L=52,B=250,T=30,R=400;
+  var ln=function(a,c,w,d){ return '<line x1="'+a[0]+'" y1="'+a[1]+'" x2="'+a[2]+'" y2="'+a[3]+
+    '" stroke="'+c+'" stroke-width="2.2"'+(d?' stroke-dasharray="5 4"':'')+'/>'; };
+  var S_L=[90,235,300,55], S_R=[160,235,370,55];
+  var D_L=[70,55,300,235],  D_R=[140,55,370,235];
+  var S_ST=[120,235,330,55], D_ST=[90,60,370,235];
+  var moves = kind[0]==="S" ? "S" : "D";
+  var right = kind.slice(-5)==="right";
+  var what = moves==="S" ? "предложения" : "спроса";
+  var s='<svg viewBox="0 0 '+W+' '+H+'" class="chart-svg" role="img" aria-label="График: кривая '+
+        what+' сместилась '+(right?"вправо":"влево")+'">';
+  s+='<defs><marker id="ar'+kind+'" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">'+
+     '<path d="M0,0 L6,3 L0,6 z" fill="#22304E"/></marker></defs>';
+  s+='<line x1="'+L+'" y1="'+T+'" x2="'+L+'" y2="'+B+'" stroke="#22304E" stroke-width="1.5"/>';
+  s+='<line x1="'+L+'" y1="'+B+'" x2="'+R+'" y2="'+B+'" stroke="#22304E" stroke-width="1.5"/>';
+  s+='<text x="'+(L-8)+'" y="'+(T+4)+'" text-anchor="end" font-size="14" font-style="italic" fill="#22304E">P</text>';
+  s+='<text x="'+(R+6)+'" y="'+(B+5)+'" font-size="14" font-style="italic" fill="#22304E">Q</text>';
+  var lbl=function(x,y,t,sub,c){ return '<text x="'+x+'" y="'+y+'" font-size="14" font-style="italic" fill="'+c+'">'+t+'</text>' +
+      (sub?'<text x="'+(x+10)+'" y="'+(y+5)+'" font-size="10" fill="'+c+'">1</text>':''); };
+  if(moves==="S"){
+    s+=ln(D_ST,"#C0392B",2.2)+lbl(374,240,"D",false,"#C0392B");
+    s+=ln(right?S_L:S_R,"#1E3A8A",2.2)+ln(right?S_R:S_L,"#1E3A8A",2.2,true);
+    s+=lbl(right?303:374,52,"S",false,"#1E3A8A");
+    s+=lbl(right?374:303,52,"S",true,"#1E3A8A");
+  } else {
+    s+=ln(S_ST,"#1E3A8A",2.2)+lbl(333,52,"S",false,"#1E3A8A");
+    s+=ln(right?D_L:D_R,"#C0392B",2.2)+ln(right?D_R:D_L,"#C0392B",2.2,true);
+    s+=lbl(right?303:374,240,"D",false,"#C0392B");
+    s+=lbl(right?374:303,240,"D",true,"#C0392B");
+  }
+  var y = moves==="S" ? 105 : 200;
+  s+= right
+    ? '<line x1="250" y1="'+y+'" x2="305" y2="'+y+'" stroke="#22304E" stroke-width="1.6" marker-end="url(#ar'+kind+')"/>'
+    : '<line x1="305" y1="'+y+'" x2="250" y2="'+y+'" stroke="#22304E" stroke-width="1.6" marker-end="url(#ar'+kind+')"/>';
+  s+='</svg>';
+  return '<div class="chart-box">'+s+'</div>';
+}
+
+/* ---------- билеты: банк заданий по блокам ----------
+   Преподаватель видит те же задания, что ученик, но целиком: с ответом,
+   пояснением и критериями. Часть 1 разложена по блокам кодификатора,
+   внутри блока — по номерам линий. Часть 2 в банке не привязана к теме,
+   поэтому идёт отдельными блоками по номерам: тексты 17–20 и 21–25.
+   Порядок вариантов здесь исходный; у ученика он перемешан, и цифры в
+   его билете могут отличаться — об этом сказано в шапке раздела. */
+var TOPIC_ORDER = ["Человек и общество", "Познание", "Духовная культура",
+                   "Экономика", "Социальные отношения", "Политика", "Право"];
+var bankUi = { block: null, line: "all", q: "" };
+var bankBlocksCache = null;
+
+function nl(s){ return esc(s).replace(/\n/g, "<br>"); }
+
+function bankBlocks(){
+  if (bankBlocksCache) return bankBlocksCache;
+  var B = cache.bank || {};
+  var subjects = Object.keys(B.BANK || {});
+  var many = subjects.length > 1;
+  var blocks = [];
+  subjects.forEach(function(s){
+    var pre = many ? ((B.BANK[s] && B.BANK[s].name) || s) + " · " : "";
+    /* часть 1: линии и тематические задания; «впиши слово» ученику не
+       выдаётся (LOGIC.md, п. 4) — и здесь его нет */
+    var p1 = (B.LINE_BANK[s] || []).slice()
+      .concat(((B.BANK[s] || {}).questions || []).filter(function(q){ return q.type !== "word"; }));
+    var byTopic = {};
+    p1.forEach(function(q){
+      var t = q.topic || "Без темы";
+      (byTopic[t] = byTopic[t] || []).push(q);
+    });
+    var topics = Object.keys(byTopic).sort(function(a, b){
+      var ia = TOPIC_ORDER.indexOf(a), ib = TOPIC_ORDER.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+    });
+    topics.forEach(function(t){
+      var list = byTopic[t].sort(function(a, b){
+        return (a.line || 99) - (b.line || 99) || String(a.id).localeCompare(String(b.id), "ru", { numeric: true });
+      });
+      var lines = [];
+      list.forEach(function(q){ var k = q.line || 0; if (lines.indexOf(k) < 0) lines.push(k); });
+      blocks.push({ id: s + ":t:" + t, part: 1, title: pre + t, items: list, lines: lines,
+        sub: lines.filter(Boolean).length
+          ? "задания " + lines.filter(Boolean).join(", ") + (lines.indexOf(0) >= 0 ? " и тематические" : "")
+          : "тематические задания" });
+    });
+
+    var texts = B.READING[s] || [];
+    if (texts.length) blocks.push({ id: s + ":r", part: 2, kind: "text", title: pre + "Тексты · задания 17–20",
+      items: texts, sub: texts.length + " " + plural(texts.length, "текст", "текста", "текстов") + " с четырьмя заданиями" });
+
+    var byN = {};
+    (B.PART2[s] || []).forEach(function(q){ (byN[q.n] = byN[q.n] || []).push(q); });
+    Object.keys(byN).map(Number).sort(function(a, b){ return a - b; }).forEach(function(n){
+      var list = byN[n];
+      var labels = [];
+      list.forEach(function(q){ if (q.label && labels.indexOf(q.label) < 0) labels.push(q.label); });
+      blocks.push({ id: s + ":p:" + n, part: 2, title: pre + "Задание " + n, items: list,
+        sub: labels.length === 1 ? labels[0] : "развёрнутый ответ" });
+    });
+  });
+  bankBlocksCache = blocks;
+  return blocks;
+}
+
+function itemCount(b){
+  return b.kind === "text" ? b.items.length * 4 : b.items.length;
+}
+
+function tabsHtml(){
+  return '<div class="tabs">' +
+    '<button type="button" class="tab' + (tab === "cab" ? " on" : "") + '" data-tab="cab">Журнал и работы</button>' +
+    '<button type="button" class="tab' + (tab === "bank" ? " on" : "") + '" data-tab="bank">Билеты</button>' +
+    '</div>';
+}
+function wireTabs(){
+  document.querySelectorAll("[data-tab]").forEach(function(el){
+    el.onclick = function(){
+      if (tab === el.dataset.tab) return;
+      tab = el.dataset.tab;
+      renderCabinet();
+      window.scrollTo(0, 0);
+    };
+  });
+}
+
+async function renderBank(){
+  document.body.classList.remove("has-bar");
+  if (!cache.bank) {
+    $("#root").innerHTML = '<div class="wrap wide">' + tabsHtml() + '<div class="empty">Загружаем билеты…</div></div>';
+    wireTabs();
+    try {
+      cache.bank = await api("/api/teacher/bank");
+      bankBlocksCache = null;
+    } catch (e) {
+      if (e.message === "auth") return;
+      $("#root").innerHTML = '<div class="wrap wide">' + tabsHtml() +
+        '<div class="empty">' + esc(e.message) + '<br><button class="btn gh sm" type="button" id="bankRetry" ' +
+        'style="margin-top:12px">Попробовать ещё раз</button></div></div>';
+      wireTabs();
+      $("#bankRetry").onclick = renderBank;
+      return;
+    }
+    if (tab !== "bank") return;          // пока грузилось, ушли на другую вкладку
+  }
+
+  var blocks = bankBlocks();
+  var blk = bankUi.block ? blocks.filter(function(b){ return b.id === bankUi.block; })[0] : null;
+  var h = '<div class="wrap wide">' + tabsHtml();
+
+  if (!blk) {
+    var total = blocks.reduce(function(a, b){ return a + itemCount(b); }, 0);
+    h += '<div class="head-row"><h1>Билеты</h1><span class="count">' + total + ' ' +
+         plural(total, "задание", "задания", "заданий") + '</span></div>' +
+         '<p class="sub" style="max-width:820px">Все задания тренажёра — те же, что получают ученики, — ' +
+         'с ответами, пояснениями и критериями ФИПИ. Билет ученику собирается из них случайно, ' +
+         'а варианты ответа в части 1 у него перемешаны, поэтому цифры в его билете могут ' +
+         'не совпадать с этими. Просмотр ничего не меняет ни у вас, ни у учеников.</p>' +
+         '<input class="txt" id="bankQ" placeholder="Поиск по тексту задания или номеру, например «инфляция» или L5-12" ' +
+         'value="' + esc(bankUi.q) + '" style="max-width:560px;margin-bottom:18px">';
+    var q = bankUi.q.trim().toLowerCase();
+    if (q.length >= 2) {
+      h += '<div id="bankRes">' + searchHtml(blocks, q) + '</div>';
+    } else {
+      [[1, "Часть 1 · по блокам кодификатора"], [2, "Часть 2 · развёрнутые ответы"]].forEach(function(p){
+        var part = blocks.filter(function(b){ return b.part === p[0]; });
+        if (!part.length) return;
+        h += '<h3 class="chead" style="margin:6px 0 10px">' + p[1] + '</h3><div class="bgrid">';
+        h += part.map(function(b){
+          var n = itemCount(b);
+          return '<button type="button" class="bcard" data-blk="' + esc(b.id) + '">' +
+            '<b>' + esc(b.title) + '</b><span class="hint">' + esc(b.sub) + '</span>' +
+            '<span class="bn">' + n + ' ' + plural(n, "задание", "задания", "заданий") + '</span></button>';
+        }).join("");
+        h += '</div>';
+      });
+    }
+  } else {
+    var items = blk.items;
+    if (blk.part === 1 && bankUi.line !== "all") {
+      items = items.filter(function(x){ return String(x.line || 0) === bankUi.line; });
+    }
+    h += '<button class="btn gh sm" type="button" id="bankBack">← Все блоки</button>' +
+         '<div class="head-row" style="margin-top:14px"><h1>' + esc(blk.title) + '</h1>' +
+         '<span class="count">' + itemCount(blk) + ' ' + plural(itemCount(blk), "задание", "задания", "заданий") + '</span></div>';
+    if (blk.part === 1 && blk.lines.length > 1) {
+      h += '<div class="periods" style="margin-bottom:16px;flex-wrap:wrap">' +
+        [["all", "все"]].concat(blk.lines.map(function(l){
+          return [String(l), l ? "№" + l : "тематические"]; })).map(function(x){
+          return '<button type="button" class="per' + (bankUi.line === x[0] ? " on" : "") +
+                 '" data-line="' + x[0] + '">' + x[1] + '</button>';
+        }).join("") + '</div>';
+    }
+    h += '<div class="panel" style="padding:6px 18px">' +
+         items.map(function(x){ return blk.kind === "text" ? textItemHtml(x) : taskItemHtml(x); }).join("") +
+         '</div>';
+  }
+  h += '</div>';
+  $("#root").innerHTML = h;
+  wireTabs();
+  wireBank();
+}
+
+function searchHtml(blocks, q){
+  var found = [];
+  blocks.forEach(function(b){
+    b.items.forEach(function(x){
+      var hay = [x.id, x.title, x.text, x.postText, x.label,
+                 (x.opts || []).join(" "), x.pairs ? [].concat(x.pairs[0] || [], x.pairs[1] || []).join(" ") : "",
+                 (x.body || []).join(" "),
+                 (x.tasks || []).map(function(t){ return t.text; }).join(" ")].join(" ").toLowerCase();
+      if (hay.indexOf(q) >= 0) found.push({ b: b, x: x });
+    });
+  });
+  if (!found.length) return '<div class="empty">Ничего не нашли. Попробуйте другое слово.</div>';
+  var LIM = 80;
+  return '<p class="hint" style="margin:0 0 10px">Найдено: ' + found.length +
+         (found.length > LIM ? ', показаны первые ' + LIM : '') + '</p>' +
+         '<div class="panel" style="padding:6px 18px">' +
+         found.slice(0, LIM).map(function(f){
+           return f.b.kind === "text" ? textItemHtml(f.x, f.b.title) : taskItemHtml(f.x, f.b.title);
+         }).join("") + '</div>';
+}
+
+function snippet(s, n){
+  s = String(s || "").replace(/\s+/g, " ").trim();
+  return s.length > n ? s.slice(0, n - 1) + "…" : s;
+}
+function ptsTxt(p){ p = Number(p) || 0; return p + " " + plural(p, "балл", "балла", "баллов"); }
+
+function taskItemHtml(q, where){
+  var no = q.n ? "№" + q.n : (q.line ? "№" + q.line : "тематическое");
+  var label = q.label || (q.type === "seq" ? "Соответствие" : "Выбор ответов");
+  var h = '<details class="bq"><summary>' +
+    '<span class="bqh"><b>' + esc(no) + '</b> · ' + esc(label) +
+    ' <span class="mono">' + esc(q.id || "") + ' · ' + ptsTxt(q.points) + '</span>' +
+    (where ? ' <span class="chip">' + esc(where) + '</span>' : '') + '</span>' +
+    '<span class="bqs">' + esc(snippet(q.text, 160)) + '</span></summary><div class="bqb">';
+  h += q.n ? part2Body(q) : part1Body(q);
+  return h + '</div></details>';
+}
+
+function part1Body(q){
+  var h = '<p class="ta">' + nl(q.text) + '</p>';
+  var list = "";
+  if (q.opts && q.opts.length) {
+    list = '<ul class="olist">' + q.opts.map(function(o){ return '<li>' + esc(o) + '</li>'; }).join("") + '</ul>';
+  }
+  if (q.pairs && q.pairs.length === 2) {
+    list = '<div class="pairs"><ul class="olist">' + q.pairs[0].map(function(o){ return '<li>' + esc(o) + '</li>'; }).join("") +
+           '</ul><ul class="olist">' + q.pairs[1].map(function(o){ return '<li>' + esc(o) + '</li>'; }).join("") + '</ul></div>';
+  }
+  var post = q.postText ? '<p class="ta">' + nl(q.postText) + '</p>' : '';
+  /* как в бланке: у диаграммы сначала картинка и инструкция, потом перечень */
+  if (q.chart) h += buildChart(q.chart) + post + list;
+  else h += list + post;
+
+  var ans = String(q.answer || "");
+  var map = "";
+  if (q.pairs && q.pairs[0]) {
+    map = q.pairs[0].map(function(l, i){
+      var letter = String(l).trim().split(")")[0];
+      return letter + "–" + (ans[i] || "?");
+    }).join(", ");
+  }
+  h += '<div class="ansline"><span>Ответ</span> <b class="mono">' + esc(ans) + '</b>' +
+       (map ? ' <span class="hint" style="margin:0">' + esc(map) + '</span>' : '') +
+       (q.type === "multi" && !q.pairs && ans.length > 1 ? ' <span class="hint" style="margin:0">порядок цифр не важен</span>' : '') +
+       (q.accept && q.accept.length ? ' <span class="hint" style="margin:0">также: ' + esc(q.accept.join(", ")) + '</span>' : '') +
+       '</div>';
+  if (q.explain) h += '<div class="note"><b>пояснение</b>' + nl(q.explain) + '</div>';
+  return h;
+}
+
+function critHtml(c){
+  if (!c) return "";
+  var body = Array.isArray(c)
+    ? '<ul class="olist" style="margin:0">' + c.map(function(x){ return '<li>' + nl(x) + '</li>'; }).join("") + '</ul>'
+    : nl(c);
+  return '<div class="note" style="background:#F3F6FE;border-color:var(--ink)"><b>критерии и эталон</b>' + body + '</div>';
+}
+
+function part2Body(q){
+  var h = '<p class="ta">' + nl(q.text) + '</p>';
+  if (q.graph) h += buildSupplyDemand(q.graph);
+  h += critHtml(q.criteria);
+  if (q.rubric && q.rubric.kind === "plan" && q.rubric.essentialCandidates) {
+    h += '<div class="note"><b>обязательные пункты плана</b>' +
+         'Нужно раскрыть не меньше ' + (q.rubric.requiredEssential || 3) + ' из них: ' +
+         esc(q.rubric.essentialCandidates.join("; ")) + '.</div>';
+  }
+  if (q.scale) h += '<p class="hint"><b>Баллы.</b> ' + esc(q.scale) + '</p>';
+  return h;
+}
+
+function textItemHtml(r, where){
+  var h = '<details class="bq"><summary>' +
+    '<span class="bqh"><b>' + esc(r.title || "Текст") + '</b> <span class="mono">' + esc(r.id || "") +
+    ' · задания 17–20</span>' + (where ? ' <span class="chip">' + esc(where) + '</span>' : '') + '</span>' +
+    '<span class="bqs">' + esc(snippet((r.body || [])[0], 160)) + '</span></summary><div class="bqb">' +
+    '<div class="ansbox" style="background:#fff;margin:0 0 6px">' +
+      (r.body || []).map(function(p){ return '<p style="margin:0 0 10px">' + nl(p) + '</p>'; }).join("") + '</div>';
+  (r.tasks || []).forEach(function(t){
+    h += '<hr class="sep" style="margin:14px 0"><div class="bqt">Задание ' + t.n +
+         ' · ' + esc(t.label || "") + ' <span class="mono">' + ptsTxt(t.points) + '</span></div>' + part2Body(t);
+  });
+  return h + '</div></details>';
+}
+
+/* Диаграмма опроса (линия 9) — та же, что у ученика, из app.js. */
+var CHART_FILLS = ["#1E3A8A", "#4A8FD6", "#7EC4A6", "#E0A800", "#C0392B"];
+function buildChart(ch){
+  var G = ch.groups || [], I = ch.items || [];
+  var W = 640, H = 300, padL = 46, padR = 14, padT = 14, padB = 44;
+  var plotW = W - padL - padR, plotH = H - padT - padB, maxV = 60;
+  var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="chart-svg" role="img" aria-label="Диаграмма результатов опроса">';
+  for (var v = 0; v <= maxV; v += 10) {
+    var y = padT + plotH - plotH * v / maxV;
+    s += '<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '" stroke="#D5DEEA" stroke-width="1"/>' +
+         '<text x="' + (padL - 8) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="#4A5B8C">' + v + '%</text>';
+  }
+  var clusterW = plotW / Math.max(1, G.length);
+  var barW = Math.min(34, (clusterW - 24) / Math.max(1, I.length));
+  G.forEach(function(g, gi){
+    var cx = padL + clusterW * gi + clusterW / 2;
+    var startX = cx - (barW * I.length) / 2;
+    I.forEach(function(it, ii){
+      var val = it.values[gi], hh = plotH * val / maxV;
+      s += '<rect x="' + (startX + barW * ii) + '" y="' + (padT + plotH - hh) + '" width="' + (barW - 3) +
+           '" height="' + hh + '" fill="' + CHART_FILLS[ii % CHART_FILLS.length] + '" rx="2"><title>' +
+           esc(it.label + ", " + g + ": " + val + "%") + '</title></rect>';
+    });
+    s += '<text x="' + cx + '" y="' + (padT + plotH + 20) + '" text-anchor="middle" font-size="13" fill="#22304E" font-weight="700">' + esc(g) + '</text>';
+  });
+  s += '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="#4A5B8C" stroke-width="1.5"/></svg>';
+  var legend = I.map(function(it, ii){
+    return '<span class="lg"><i style="background:' + CHART_FILLS[ii % CHART_FILLS.length] + '"></i>' +
+           esc(it.label) + ' — ' + G.map(function(g, gi){ return esc(g) + " " + it.values[gi] + "%"; }).join(", ") + '</span>';
+  }).join("");
+  return '<div class="chart-box" style="max-width:640px">' + s + '<div class="chart-legend">' + legend + '</div></div>';
+}
+
+function wireBank(){
+  document.querySelectorAll("[data-blk]").forEach(function(el){
+    el.onclick = function(){ bankUi.block = el.dataset.blk; bankUi.line = "all"; renderBank(); window.scrollTo(0, 0); };
+  });
+  document.querySelectorAll("[data-line]").forEach(function(el){
+    el.onclick = function(){ bankUi.line = el.dataset.line; renderBank(); };
+  });
+  var back = $("#bankBack");
+  if (back) back.onclick = function(){ bankUi.block = null; renderBank(); window.scrollTo(0, 0); };
+  var inp = $("#bankQ");
+  if (inp) {
+    var t = null;
+    inp.oninput = function(){
+      bankUi.q = inp.value;
+      clearTimeout(t);
+      t = setTimeout(function(){
+        var pos = inp.selectionStart;
+        renderBank();
+        var again = $("#bankQ");
+        if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (e) {} }
+      }, 250);
+    };
+  }
+}
+
+/* ---------- работы на проверку ----------
+   Очередь показывается всегда, даже пустая: преподаватель должен
+   понимать, что механизм есть и работы придут сюда, а не на почту. */
+function renderWorks(){
+  var all = cache.works || [];
+  var queued = all.filter(function(w){ return w.status === "queued"; });
+  var done = all.filter(function(w){ return w.status === "done"; });
+
+  var h = '<div class="head-row"><h1>Работы на проверку</h1>' +
+          '<span class="count">' + queued.length + '</span></div>';
+
+  if (!queued.length) {
+    h += '<div class="empty">Работ на проверку нет.<br>' +
+         'Ученик отправит ответ части 2 — он появится здесь.</div>';
+  } else {
+    h += '<div class="panel">' + queued.map(workRow).join("") + '</div>';
+  }
+
+  if (done.length) {
+    h += '<div class="head-row" style="margin-top:26px"><h1 style="font-size:19px">Проверенные</h1>' +
+         '<span class="count">' + done.length + '</span></div>' +
+         '<div class="panel">' + done.slice(0, 20).map(workRow).join("") + '</div>';
+  }
+  return h;
+}
+
+function workRow(w){
+  var when2 = when(w.created);
+  var n = (w.items || []).length;
+  /* Работа — часть 2 билета целиком. Номер билета есть не всегда
+     (старые работы, тренировка вне варианта), тогда пишем по заданиям. */
+  var what = w.varNo ? ('вариант №' + w.varNo) : ('часть 2 · ' + n + ' ' + plural(n, "задание", "задания", "заданий"));
+  return '<div class="wrow" data-work="' + w.id + '">' +
+    '<span class="ava2">' + esc(ini(w.studentName || "?")) + '</span>' +
+    '<span class="main"><b>' + esc(w.studentName || "без имени") + ' · ' + esc(what) + '</b>' +
+      '<span class="hint">' + esc(when2) +
+      (w.status === "done" ? ' · проверена' : '') + '</span></span>' +
+    (w.status === "done"
+      ? '<span class="sc">' + (w.score == null ? "—" : w.score) +
+        '<small>из ' + (w.maxScore == null ? "?" : w.maxScore) + '</small></span>'
+      : (Number(w.price) === 0
+          ? '<span class="sc" style="font-size:14px">бесплатно</span>'
+          : '<span class="sc">' + w.share + ' ₽<small>вам</small></span>')) +
+    '</div>';
+}
+
+
+/* Экран проверки. Отдельный экран, а не окно: тут весь билет — девять
+   заданий с текстами, критериями и ответами, в окно это не помещается.
+   Баллы ставятся по каждому заданию, как у эксперта на экзамене; итог
+   складывает сервер. */
+/* Прежние версии проверки: что стояло до исправления. Свёрнуто —
+   открывают их редко, но когда нужно, нужно точно. */
+function oldVersionsHtml(w, maxAll){
+  var list = w.revisions || [];
+  if (!list.length) return '';
+  return '<details class="crit" style="margin-top:12px">' +
+    '<summary>прежние версии разбора · ' + list.length + '</summary>' +
+    '<div class="critbody">' +
+      list.slice().reverse().map(function(r, i){
+        var num = list.length - i;
+        var items = (r.items || []).map(function(it){
+          return '<div style="padding:5px 0">№' + esc(it.taskNo) + ': ' +
+                 (it.score == null ? "—" : esc(it.score)) +
+                 (it.maxScore == null ? "" : " из " + esc(it.maxScore)) +
+                 (it.comment ? '<div class="hint" style="margin:2px 0 0;white-space:pre-wrap">' +
+                               esc(it.comment) + '</div>' : '') + '</div>';
+        }).join("");
+        return '<div style="padding:8px 0;border-top:' + (i ? '1px solid var(--line)' : '0') + '">' +
+          '<b>Версия ' + num + '</b> <span class="hint">· итог ' +
+          (r.score == null ? "—" : esc(r.score)) + ' из ' + maxAll +
+          (r.at ? ' · ' + esc(when(r.at)) : '') + '</span>' +
+          (r.comment ? '<div class="hint" style="margin:4px 0 0;white-space:pre-wrap">' +
+                       esc(r.comment) + '</div>' : '') +
+          items + '</div>';
+      }).join("") +
+    '</div></details>';
+}
+
+function renderCheck(w){
+  var items = w.items || [];
+  /* Проверенную работу можно открыть на исправление: преподаватель
+     ошибается, а запрет оставлял ученику заведомо неверный балл.
+     editing решает, показываем разбор или поля для правки. */
+  var editing = w.status !== "done" || editWork === w.id;
+  var fixing  = editing && w.status === "done";
+  var maxAll = w.maxScore == null
+    ? items.reduce(function(a, i){ return a + (Number(i.maxScore) || 0); }, 0)
+    : w.maxScore;
+
+  var h = '<div class="wrap" style="max-width:860px">' +
+    '<button class="btn gh sm" type="button" id="back">← К списку работ</button>' +
+    '<div class="panel" style="margin-top:14px">' +
+      '<div style="display:flex;align-items:center;gap:13px;margin-bottom:14px">' +
+        '<span class="ava2">' + esc(ini(w.studentName || "?")) + '</span>' +
+        '<div><b style="font-size:17px">' + esc(w.studentName || "без имени") + '</b>' +
+        '<div class="hint" style="margin:2px 0 0">' +
+          (w.varNo ? 'Вариант №' + w.varNo + ' · ' : '') + 'часть 2, ' +
+          items.length + ' ' + plural(items.length, "задание", "задания", "заданий") +
+          ' · отправлено ' + esc(when(w.created)) +
+          ' · ' + (Number(w.price) === 0
+            ? 'бесплатная проверка'
+            : w.share + ' ₽ ' + (w.status === "done" ? 'начислено' : 'вам после проверки')) +
+          '</div></div>' +
+      '</div>';
+
+  var revised = (w.revisions || []).length;
+  if (fixing) {
+    h += '<div class="note" style="margin-top:0"><b>исправление проверки</b>' +
+         'Баллы и разбор подставлены — поправьте, что нужно. Ученик увидит новый разбор ' +
+         'и отметку, что проверку уточнили; прежняя версия сохранится. ' +
+         'Деньги за работу не меняются.</div>';
+  } else if (w.status === "done") {
+    h += '<div class="note" style="margin-top:0"><b>проверено ' + esc(when(w.checked)) + '</b>' +
+         'Итог: ' + (w.score == null ? "—" : w.score) + ' из ' + maxAll + '. ' +
+         (revised ? 'Разбор уточняли ' + revised + ' ' +
+                    plural(revised, "раз", "раза", "раз") +
+                    ', последний раз ' + esc(when(w.revised)) + '. ' : '') +
+         'Ученик уже видит этот разбор. Если ошиблись — исправьте, прежняя версия сохранится.' +
+         '<div style="margin-top:9px"><button class="btn gh sm" type="button" id="fix">Исправить проверку</button></div></div>' +
+         /* Прежние версии разбора. Храним их с первого исправления, но
+            показать было негде: «сохранится» на слово не проверишь, а
+            при споре с учеником важно, что именно стояло раньше. */
+         (revised ? oldVersionsHtml(w, maxAll) : '');
+  } else {
+    h += '<div class="note" style="margin-top:0"><b>как это работает</b>' +
+         'Прочитайте все ответы, поставьте балл за каждое задание и напишите разбор. ' +
+         'Итог сложится сам. Отправляется работа целиком и один раз.</div>';
+  }
+
+  if (w.sourceText) {
+    h += '<h3 style="margin-top:18px">Текст для заданий 17–20</h3>' +
+         '<div class="ansbox" style="background:#fff">' + esc(w.sourceText) + '</div>';
+  }
+
+  items.forEach(function(it, idx){
+    var max = it.maxScore == null ? 6 : it.maxScore;
+    h += '<hr class="sep">' +
+         '<h3 id="task-' + esc(it.taskId) + '">Задание ' + (it.taskNo || (idx + 1)) + ' · ' + max + ' ' +
+           plural(max, "балл", "балла", "баллов") +
+           (!editing ? '' :
+             ' <span class="mark' + (fixing ? ' on' : '') + '" data-mark="' + esc(it.taskId) + '">' +
+             (fixing ? '\u2713 оценено' : 'не оценено') + '</span>') + '</h3>' +
+         '<p class="ta">' + esc(it.question || "") + '</p>' +
+         (it.graph ? buildSupplyDemand(it.graph) : '') +
+         /* Критерии свёрнуты, пока балл не поставлен, — нет. Они нужны
+            именно в момент оценки, поэтому открыты, а закрываются сами,
+            когда балл выставлен: страница укорачивается по ходу работы. */
+         (it.criteria
+           ? '<details class="crit" data-crit="' + esc(it.taskId) + '"' +
+               (editing && !fixing ? ' open' : '') + '>' +
+               '<summary>критерии ФИПИ</summary>' +
+               '<div class="critbody">' + esc(it.criteria) + '</div></details>'
+           : '') +
+         '<h3 style="margin-top:14px">Ответ ученика</h3>' +
+         '<div class="ansbox">' + esc(it.answer || "") + '</div>';
+
+    if (!editing) {
+      h += '<p style="margin-top:10px"><b style="font-size:17px">' +
+             (it.score == null ? "—" : it.score) + '</b> <span class="hint">из ' + max + '</span></p>' +
+           (it.comment ? '<div class="note"><b>разбор</b>' + esc(it.comment) + '</div>' : '');
+    } else {
+      h += '<div class="scale" data-scale="' + esc(it.taskId) + '" style="margin-top:12px">';
+      for (var i = 0; i <= max; i++) {
+        h += '<button type="button"' + (fixing && it.score === i ? ' class="on"' : '') +
+             ' data-score="' + i + '">' + i + '</button>';
+      }
+      h += '</div>' +
+           '<textarea class="txt" data-note="' + esc(it.taskId) + '" rows="3" maxlength="4000" ' +
+             'style="margin-top:10px" placeholder="Что засчитано, что нет и почему">' +
+             (fixing ? esc(it.comment || "") : '') + '</textarea>';
+    }
+  });
+
+  if (editing) {
+    h += '<hr class="sep">' +
+         '<label for="cm">Общий комментарий к работе</label>' +
+         '<textarea class="txt" id="cm" rows="4" maxlength="4000" ' +
+           'placeholder="Необязательно: что в целом получилось, над чем поработать.">' +
+           (fixing ? esc(w.comment || "") : '') + '</textarea>';
+  } else if (w.comment) {
+    h += '<hr class="sep"><div class="note"><b>общий комментарий</b>' + esc(w.comment) + '</div>';
+  }
+
+  h += '</div></div>';
+
+  /* Девять заданий — страница длинная, и до итога с кнопкой надо было
+     прокручивать всё. Теперь номера, итог и кнопка висят внизу экрана:
+     видно, что осталось, и отправить можно с любого места. */
+  /* Панель нужна и при просмотре: страница та же длинная, а искать
+     задание прокруткой одинаково неудобно. Убираем только оценивание. */
+  h += '<div class="checkbar"><div class="checkbar-in">' +
+         '<div class="jump">' +
+           items.map(function(it, i){
+             return '<button type="button"' + (!editing || fixing ? ' class="on"' : '') +
+                    ' data-jump="' + esc(it.taskId) + '">' +
+                    (it.taskNo || (i + 1)) + '</button>';
+           }).join("") +
+         '</div>' +
+         (editing
+           ? '<div class="barend">' +
+               '<span class="hint" id="draft"></span>' +
+               '<span class="hint" id="tot"></span>' +
+               '<span class="err" id="ce"></span>' +
+               '<button class="btn" type="button" id="save" disabled>' +
+                 (fixing ? 'Сохранить исправление' : 'Проверено — отправить ученику') + '</button>' +
+             '</div>'
+           : '<div class="barend"><span class="hint">Работа проверена · итог ' +
+             (w.score == null ? "—" : w.score) + ' из ' + maxAll + '</span></div>') +
+       '</div></div>';
+  $("#root").innerHTML = h;
+  document.body.classList.add("has-bar");
+
+  $("#back").onclick = function(){ openWork = null; editWork = null; renderCabinet(); };
+
+  var fix = $("#fix");
+  if (fix) fix.onclick = function(){ editWork = w.id; renderCabinet(); };
+
+  /* Переходы по номерам нужны в обоих режимах, поэтому вешаем их до
+     выхода для просмотра. */
+  document.querySelectorAll("[data-jump]").forEach(function(b){
+    b.onclick = function(){
+      var el = document.getElementById("task-" + b.dataset.jump);
+      if (!el) return;
+      var y = el.getBoundingClientRect().top + window.pageYOffset - 70;
+      window.scrollTo({ top: y, behavior: "smooth" });
+    };
+  });
+
+  if (!editing) return;
+
+  /* При исправлении баллы уже проставлены — подхватываем их, иначе
+     счётчик написал бы «не оценено 9» поверх готовой работы. */
+  var marks = {};
+  if (fixing) items.forEach(function(it){ if (it.score != null) marks[it.taskId] = Number(it.score); });
+
+  /* Черновик проверки. Девять заданий с разборами — это полчаса работы,
+     и раньше она пропадала, стоило выйти «К списку работ». Держим в
+     браузере: до отправки ничего отдавать серверу незачем, а ученику
+     недоделанная проверка не нужна. */
+  var DRAFTS = "ege_teacher_drafts_v1";
+  function allDrafts(){
+    try { return JSON.parse(localStorage.getItem(DRAFTS) || "{}"); } catch (e) { return {}; }
+  }
+  function draftKey(){ return String(w.id) + (fixing ? ":fix" : ""); }
+  function draftSave(){
+    try {
+      var all = allDrafts();
+      var notes = {};
+      items.forEach(function(it){
+        var a = document.querySelector('[data-note="' + cssEsc(it.taskId) + '"]');
+        if (a && a.value.trim()) notes[it.taskId] = a.value;
+      });
+      var cm = $("#cm");
+      all[draftKey()] = { marks: marks, notes: notes, comment: cm ? cm.value : "", at: Date.now() };
+      /* Старые черновики не копим: работа отправлена — он больше не нужен. */
+      var keys = Object.keys(all);
+      if (keys.length > 40) {
+        keys.sort(function(a, b){ return (all[a].at || 0) - (all[b].at || 0); });
+        keys.slice(0, keys.length - 40).forEach(function(k){ delete all[k]; });
+      }
+      localStorage.setItem(DRAFTS, JSON.stringify(all));
+      var el = $("#draft");
+      if (el) {
+        el.textContent = "черновик сохранён";
+        clearTimeout(draftSave.t);
+        draftSave.t = setTimeout(function(){ if (el) el.textContent = ""; }, 2500);
+      }
+    } catch (e) { /* переполнение хранилища не должно ломать проверку */ }
+  }
+  function draftDrop(){
+    try {
+      var all = allDrafts();
+      delete all[String(w.id)]; delete all[String(w.id) + ":fix"];
+      localStorage.setItem(DRAFTS, JSON.stringify(all));
+    } catch (e) {}
+  }
+  function draftApply(){
+    var d = allDrafts()[draftKey()];
+    if (!d) return false;
+    Object.keys(d.marks || {}).forEach(function(id){ marks[id] = Number(d.marks[id]); });
+    items.forEach(function(it){
+      var a = document.querySelector('[data-note="' + cssEsc(it.taskId) + '"]');
+      if (a && d.notes && d.notes[it.taskId] != null) a.value = d.notes[it.taskId];
+    });
+    var cm = $("#cm");
+    if (cm && d.comment) cm.value = d.comment;
+    /* Возвращаем вид экрана под восстановленные баллы. */
+    items.forEach(function(it){
+      if (marks[it.taskId] == null) return;
+      var box = document.querySelector('.scale[data-scale="' + cssEsc(it.taskId) + '"]');
+      if (box) box.querySelectorAll("button").forEach(function(x){
+        x.classList.toggle("on", Number(x.dataset.score) === marks[it.taskId]);
+      });
+      var mark = document.querySelector('[data-mark="' + cssEsc(it.taskId) + '"]');
+      if (mark) { mark.className = "mark on"; mark.textContent = "\u2713 оценено"; }
+      var jump = document.querySelector('[data-jump="' + cssEsc(it.taskId) + '"]');
+      if (jump) jump.classList.add("on");
+      var crit = document.querySelector('[data-crit="' + cssEsc(it.taskId) + '"]');
+      if (crit) crit.open = false;
+    });
+    return true;
+  }
+
+  function noteOf(it){
+    var a = document.querySelector('[data-note="' + cssEsc(it.taskId) + '"]');
+    return a ? a.value.trim() : "";
+  }
+  /* Разбор обязателен там, где снят балл: в этом и смысл платной
+     проверки. За полный балл объяснять нечего. */
+  function needsNote(it){
+    var max = it.maxScore == null ? 6 : it.maxScore;
+    return marks[it.taskId] != null && marks[it.taskId] < max && noteOf(it).length < MIN_NOTE;
+  }
+  var MIN_NOTE = 10;
+
+  function state(){
+    var left = items.filter(function(it){ return marks[it.taskId] == null; });
+    var sum = items.reduce(function(a, it){ return a + (marks[it.taskId] || 0); }, 0);
+    var noNote = items.filter(needsNote);
+    return { left: left, sum: sum, noNote: noNote };
+  }
+
+  function total(){
+    var st = state();
+    var ready = !st.left.length && !st.noNote.length;
+    $("#tot").textContent = st.left.length
+      ? ('Не оценено ' + st.left.length + ' ' +
+         plural(st.left.length, "задание", "задания", "заданий") +
+         ' · набрано пока ' + st.sum + ' из ' + maxAll)
+      : st.noNote.length
+        ? ('Итог: ' + st.sum + ' из ' + maxAll + ' · нужен разбор к ' +
+           plural(st.noNote.length, "заданию", "заданиям", "заданиям") + ' ' +
+           st.noNote.map(function(it){ return it.taskNo; }).join(", "))
+        : ('Итог: ' + st.sum + ' из ' + maxAll);
+    var b = $("#save");
+    if (b) b.disabled = !ready;
+  }
+
+  document.querySelectorAll(".scale[data-scale]").forEach(function(box){
+    var id = box.dataset.scale;
+    box.querySelectorAll("button").forEach(function(b){
+      b.onclick = function(){
+        box.querySelectorAll("button").forEach(function(x){ x.classList.remove("on"); });
+        b.classList.add("on");
+        marks[id] = Number(b.dataset.score);
+        var mark = document.querySelector('[data-mark="' + cssEsc(id) + '"]');
+        if (mark) { mark.className = "mark on"; mark.textContent = "\u2713 оценено"; }
+        var jump = document.querySelector('[data-jump="' + cssEsc(id) + '"]');
+        if (jump) jump.classList.add("on");
+        /* Балл поставлен — критерии больше не нужны перед глазами. */
+        var crit = document.querySelector('[data-crit="' + cssEsc(id) + '"]');
+        if (crit) crit.open = false;
+        $("#ce").textContent = "";
+        total();
+        draftSave();
+      };
+    });
+  });
+
+  /* Печать — в черновик, но не на каждую букву. */
+  var typeTimer = null;
+  document.querySelectorAll("[data-note], #cm").forEach(function(a){
+    a.oninput = function(){
+      total();
+      clearTimeout(typeTimer);
+      typeTimer = setTimeout(draftSave, 700);
+    };
+  });
+
+  var restored = draftApply();
+  total();
+  if (restored) toast("Черновик проверки восстановлен");
+
+  $("#save").onclick = async function(){
+    var st = state();
+    if (st.left.length) {
+      $("#ce").textContent = "Не поставлен балл за задание " +
+        st.left.map(function(it){ return it.taskNo; }).join(", ");
+      return;
+    }
+    if (st.noNote.length) {
+      $("#ce").textContent = "Напишите разбор к " +
+        plural(st.noNote.length, "заданию", "заданиям", "заданиям") + " " +
+        st.noNote.map(function(it){ return it.taskNo; }).join(", ") + " — за них снят балл";
+      var first = document.querySelector('[data-note="' + cssEsc(st.noNote[0].taskId) + '"]');
+      if (first) { first.focus(); first.scrollIntoView({ block: "center", behavior: "smooth" }); }
+      return;
+    }
+    var payload = items.map(function(it){
+      return { taskId: it.taskId, score: marks[it.taskId], comment: noteOf(it) };
+    });
+    var b = this, was = b.textContent;
+    b.disabled = true; b.textContent = fixing ? "Сохраняем…" : "Отправляем…";
+    try {
+      await api("/api/teacher/queue/" + w.id + "/check",
+                { method: "POST", body: { items: payload, comment: $("#cm").value.trim() } });
+      draftDrop();
+      toast(fixing ? "Исправление сохранено" : "Проверено, ученику отправлено");
+      openWork = null; editWork = null;
+      await reload();
+    } catch (e) {
+      b.disabled = false; b.textContent = was;
+      if (e.message !== "auth") $("#ce").textContent = e.message;
+    }
+  };
+}
+
+/* Идентификатор задания подставляется в селектор, поэтому кавычки и
+   прочее экранируем: иначе одно «нестандартное» имя ломает экран. */
+function cssEsc(v){
+  return (window.CSS && CSS.escape) ? CSS.escape(String(v)) : String(v).replace(/["\\]/g, "\\$&");
+}
+
+function copy(text){
+  var done = function(){ toast("Ссылка скопирована"); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, function(){ fallback(text, done); });
+  } else fallback(text, done);
+}
+function fallback(text, done){
+  var a = document.createElement("textarea");
+  a.value = text; document.body.appendChild(a); a.select();
+  try { document.execCommand("copy"); done(); } catch (e) { toast("Скопируйте ссылку вручную"); }
+  document.body.removeChild(a);
+}
+
+/* ---------- окно приглашения ---------- */
+$("#winClose").onclick = function(){ $("#win").classList.remove("on"); };
+$("#win").onclick = function(e){ if (e.target.id === "win") $("#win").classList.remove("on"); };
+
+async function makeInvite(body){
+  $("#winErr").textContent = "";
+  try {
+    var d = await api("/api/teacher/invites", { method: "POST", body: body });
+    $("#madeUrl").value = d.url;
+    $("#made").style.display = "block";
+    $("#copyMade").onclick = function(){ copy(d.url); };
+    await reload();
+    $("#win").classList.add("on");       // reload перерисовал кабинет, окно оставляем открытым
+    return true;
+  } catch (e) {
+    if (e.message !== "auth") $("#winErr").textContent = e.message;
+    return false;
+  }
+}
+
+$("#makePersonal").onclick = async function(){
+  var name = $("#pName").value.trim();
+  if (!name) { $("#winErr").textContent = "Впишите имя ученика"; return; }
+  if (await makeInvite({ name: name, group: $("#pGroup").value, days: $("#gDays").value }))
+    toast("Приглашение для " + name.split(" ")[0] + " создано");
+};
+
+boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Занимаюсь с репетитором · Тренажёр ЕГЭ по обществознанию</title>
+<meta name="description" content="Кабинет преподавателя: журнал учеников, приглашения, проверка работ. Ученику — как подключиться к своему репетитору.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/cabinet.css?v={{BUILD}}">
+</head>
+<body>
+
+<div class="nav">
+  <a class="logo" href="/"><span class="cube">О</span> Тренажёр ЕГЭ · обществознание</a>
+  <div class="spacer"></div>
+  <a class="btn gh sm" href="/">На главную</a>
+</div>
+
+<div id="root"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+var $ = function (s) { return document.querySelector(s); };
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){
+  return ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]; }); }
+function toast(t){ var e=$("#toast"); e.textContent=t; e.classList.add("on"); setTimeout(function(){e.classList.remove("on");},2200); }
+
+var PRICE = "{{PRICE}}";
+var view = "doors";
+
+function render(){
+  if (view === "teacher") return renderTeacher();
+  if (view === "student") return renderStudent();
+  renderDoors();
+}
+
+/* ---------- две двери ---------- */
+function renderDoors(){
+  $("#root").innerHTML =
+    '<div class="wrap" style="max-width:780px">' +
+      '<h1 class="page">Занимаюсь с репетитором</h1>' +
+      '<p class="sub">Репетитор видит, как вы решаете, и может проверять вашу часть 2. ' +
+         'Доступ к тренажёру при этом обычный — ' + esc(PRICE) + ' ₽ на год, как у всех.</p>' +
+      '<div class="cols" style="grid-template-columns:1fr 1fr">' +
+        '<div class="panel">' +
+          '<h3>Я преподаватель</h3>' +
+          '<p class="sub">Журнал учеников, ссылки-приглашения, их результаты и слабые темы. ' +
+             'Кабинет бесплатный. Заявку смотрим вручную — ученикам показываются ' +
+             'только проверенные преподаватели.</p>' +
+          '<button class="btn wide" type="button" id="goT">Оставить заявку</button>' +
+          '<p class="hint" style="text-align:center;margin-bottom:0">Код уже есть? ' +
+             '<a href="/teacher">Войти</a></p>' +
+        '</div>' +
+        '<div class="panel">' +
+          '<h3>Я ученик</h3>' +
+          '<p class="sub">Ссылку-приглашение даёт репетитор. По ней вы попадёте ' +
+             'к нему в журнал — сами себя добавить нельзя.</p>' +
+          '<button class="btn gh wide" type="button" id="goS">Как это работает</button>' +
+          '<p class="hint" style="text-align:center;margin-bottom:0">Доступ уже куплен? ' +
+             '<a href="/">Войти по коду</a></p>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  $("#goT").onclick = function(){ view = "teacher"; render(); };
+  $("#goS").onclick = function(){ view = "student"; render(); };
+}
+
+/* ---------- регистрация преподавателя ---------- */
+function renderTeacher(){
+  $("#root").innerHTML =
+    '<div class="wrap" style="max-width:520px">' +
+      '<button class="btn gh sm" type="button" id="back">← Назад</button>' +
+      '<div class="panel" style="margin-top:14px;padding:24px">' +
+        '<h2>Заявка на кабинет преподавателя</h2>' +
+        '<p class="sub">Каждого преподавателя мы смотрим вручную — ученики должны видеть ' +
+           'в списке только проверенных людей. Одобрим — код для входа придёт на почту. ' +
+           'Кабинет бесплатный: вы за него не платите и с покупки доступа учениками ' +
+           'ничего не получаете.</p>' +
+        '<label for="nm">Имя и отчество</label>' +
+        '<input class="txt" id="nm" maxlength="100" placeholder="Иван Иванович" autocomplete="name">' +
+        '<p class="hint">Так вас увидят ученики.</p>' +
+        '<label for="em">Почта</label>' +
+        '<input class="txt" id="em" type="email" maxlength="254" placeholder="you@example.com" autocomplete="email" inputmode="email">' +
+        '<p class="hint">На неё придёт ответ по заявке.</p>' +
+        '<label for="yr">Стаж преподавания, лет</label>' +
+        '<input class="txt" id="yr" type="number" inputmode="numeric" min="0" max="60" placeholder="8">' +
+        '<label for="pf" style="margin-top:14px;display:block">Ссылка на подтверждение</label>' +
+        '<input class="txt" id="pf" maxlength="300" placeholder="https://profi.ru/profile/..." inputmode="url">' +
+        '<p class="hint">Профиль на Профи.ру или другой площадке, свой сайт, страница школы — ' +
+           'что угодно, где видно, что вы преподаёте.</p>' +
+        '<label for="ab">О себе</label>' +
+        '<textarea class="txt" id="ab" maxlength="1000" rows="4" ' +
+           'placeholder="С какими классами работаете, какие результаты у учеников, чем можете быть полезны."></textarea>' +
+        '<p class="hint">Необязательно, но помогает принять решение.</p>' +
+        '<div class="err" id="e"></div>' +
+        '<button class="btn wide" type="button" id="go">Отправить заявку</button>' +
+      '</div>' +
+    '</div>';
+  $("#back").onclick = function(){ view = "doors"; render(); };
+  $("#go").onclick = signup;
+  $("#em").onkeydown = function(e){ if (e.key === "Enter") signup(); };
+}
+
+async function signup(){
+  var btn = $("#go"), err = $("#e");
+  var email = $("#em").value.trim(), name = $("#nm").value.trim();
+  var years = $("#yr").value.trim(), proof = $("#pf").value.trim(), about = $("#ab").value.trim();
+  err.textContent = "";
+  if (!name) { err.textContent = "Впишите имя — его увидят ученики"; return; }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = "Укажите почту — на неё придёт ответ по заявке"; return; }
+  if (years === "" || !(Number(years) >= 0 && Number(years) <= 60)) { err.textContent = "Укажите стаж в годах — число от 0 до 60"; return; }
+  if (!/^https?:\/\/\S+\.\S+/i.test(proof)) { err.textContent = "Дайте ссылку на подтверждение стажа — она должна начинаться с https://"; return; }
+
+  btn.disabled = true; btn.textContent = "Отправляем…";
+  try {
+    var r = await fetch("/api/teacher/signup", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: email, name: name, years: years, proof: proof, about: about })
+    });
+    var d = await r.json().catch(function(){ return {}; });
+    if (!r.ok) {
+      btn.disabled = false; btn.textContent = "Отправить заявку";
+      err.textContent = d.error || "Не удалось отправить заявку. Попробуйте позже.";
+      return;
+    }
+    renderSent(email, d.state);
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Отправить заявку";
+    err.textContent = "Нет связи с сервером. Попробуйте позже.";
+  }
+}
+
+/* Код на экране не показываем: он уходит письмом, и только после
+   одобрения. Иначе почта перестаёт что-либо подтверждать. */
+function renderSent(email, state){
+  var head, lead, note, btn;
+  if (state === "again") {
+    head = "Кабинет уже открыт";
+    lead = "На эту почту кабинет уже заводили — выслали тот же код.";
+    note = "Не пришло за пару минут — загляните в «Спам». Сохраните письмо: код понадобится при каждом входе.";
+    btn  = '<a class="btn wide" href="/teacher">Войти в кабинет</a>';
+  } else if (state === "rejected") {
+    head = "Заявка отклонена";
+    lead = "По этой почте заявка уже рассматривалась, и решение было отрицательным.";
+    note = "Если считаете, что это ошибка, или появились новые подтверждения стажа — напишите нам, посмотрим ещё раз.";
+    btn  = '<a class="btn gh wide" href="/">На главную</a>';
+  } else {
+    head = "Заявка принята";
+    lead = "Мы посмотрим её вручную — обычно это занимает день-два.";
+    note = "Когда заявку одобрят, код для входа придёт на эту почту. Повторно отправлять заявку не нужно — второй кабинет на ту же почту не создастся.";
+    btn  = '<a class="btn gh wide" href="/">На главную</a>';
+  }
+
+  $("#root").innerHTML =
+    '<div class="wrap" style="max-width:520px">' +
+      '<div class="panel" style="padding:24px">' +
+        '<h2>' + head + '</h2>' +
+        '<p class="sub">' + lead + '</p>' +
+        '<div style="background:#F5F3EE;border-radius:12px;padding:16px;text-align:center;margin:16px 0">' +
+          '<div class="hint" style="margin:0 0 4px">Почта для ответа</div>' +
+          '<b style="font-size:16px">' + esc(email) + '</b>' +
+        '</div>' +
+        '<p class="hint">' + note + '</p>' +
+        btn +
+      '</div>' +
+    '</div>';
+}
+
+/* ---------- объяснение для ученика ---------- */
+function renderStudent(){
+  $("#root").innerHTML =
+    '<div class="wrap" style="max-width:560px">' +
+      '<button class="btn gh sm" type="button" id="back">← Назад</button>' +
+      '<div class="panel" style="margin-top:14px;padding:24px">' +
+        '<h2>Как попасть к своему репетитору</h2>' +
+        '<ol class="steps" style="margin:14px 0">' +
+          '<li>Попросите у репетитора <b>ссылку-приглашение</b>. Сами себя добавить к нему нельзя.</li>' +
+          '<li>Откройте ссылку: увидите, кто вас приглашает.</li>' +
+          '<li>Купите доступ к тренажёру — <b>' + esc(PRICE) + ' ₽ на год</b>, обычная цена. ' +
+              'Приглашение скидки не даёт, но и репетитор с неё ничего не получает.</li>' +
+          '<li>Код придёт на почту. Войдёте — и вы в его журнале.</li>' +
+        '</ol>' +
+        '<p class="sub">Репетитор будет видеть, сколько вы решили, насколько точно и какие темы ' +
+           'проседают. Ваши ответы и черновики ему не показываются.</p>' +
+        '<a class="btn gh wide" href="/" style="margin-top:6px">На главную</a>' +
+      '</div>' +
+    '</div>';
+  $("#back").onclick = function(){ view = "doors"; render(); };
+}
+
+render();
+</script>
+</body>
+</html>
