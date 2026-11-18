@@ -1,0 +1,9 @@
+node_modules/
+data/codes.json
+data/team.json
+data/progress.json
+.env
+# тестовые выборки и результаты AI-eval — только у разработчика, не в production
+tests/ai-eval/
+data/ai-eval-*
+ai-eval-*result*.json
